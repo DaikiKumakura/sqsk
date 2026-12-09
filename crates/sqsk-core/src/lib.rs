@@ -205,7 +205,8 @@ impl AnySketch {
         }
     }
 
-    fn decode(block_type: u16, b: &[u8]) -> Result<Option<Self>, Error> {
+    /// Decode a payload of a known block type; `None` for other types.
+    pub fn decode(block_type: u16, b: &[u8]) -> Result<Option<Self>, Error> {
         Ok(Some(match block_type {
             block_type::EXALOGLOG_PACKED => Self::ExaLogLog(payload::decode_exaloglog(b)?),
             block_type::HYPERLOGLOG => Self::HyperLogLog(payload::decode_hyperloglog(b)?),
@@ -255,6 +256,12 @@ pub struct SketchSet {
     stats: ExtractionStats,
     sources: Vec<SourceInfo>,
     parents: Vec<String>,
+    /// Optional blocks this version does not understand, preserved on copy.
+    opaque_blocks: Vec<Block>,
+    /// Metadata `extensions`, preserved on copy.
+    extensions: Value,
+    /// Metadata `reference_identifiers`, preserved on copy.
+    reference_identifiers: Value,
 }
 
 /// Build configuration.
@@ -308,6 +315,9 @@ impl SketchSet {
             stats: ExtractionStats::default(),
             sources: vec![],
             parents: vec![],
+            opaque_blocks: vec![],
+            extensions: json!({}),
+            reference_identifiers: json!([]),
         })
     }
 
@@ -409,13 +419,24 @@ impl SketchSet {
         self.stats.elements += other.stats.elements;
         self.stats.filtered += other.stats.filtered;
         self.sources.extend(other.sources.iter().cloned());
-        self.parents.extend(other.parents.iter().cloned());
+        // Opaque blocks and extensions cannot be merged meaningfully; a merge
+        // result carries only what this version understands. Parents are set
+        // by the caller to the direct inputs.
+        self.opaque_blocks.clear();
+        self.extensions = json!({});
+        self.reference_identifiers = json!([]);
+        self.parents.clear();
         Ok(())
     }
 
-    /// Record the content digests of merged parent containers (provenance).
-    pub fn add_parent(&mut self, sha256_hex: String) {
-        self.parents.push(sha256_hex);
+    /// Set the direct parents (SHA-256 container digests) of this set.
+    pub fn set_parents(&mut self, parents: Vec<String>) {
+        self.parents = parents;
+    }
+
+    /// Direct parents.
+    pub fn parents(&self) -> &[String] {
+        &self.parents
     }
 
     fn metadata(&self) -> Value {
@@ -444,7 +465,10 @@ impl SketchSet {
                 })
                 .collect(),
         );
+        m["extensions"] = self.extensions.clone();
+        m["reference_identifiers"] = self.reference_identifiers.clone();
         m["statistics"] = json!({
+            "exact_semantics": "exact counts over the processed input; after a merge, sums over the merged inputs, which may overlap",
             "exact": {
                 "records": u64_value(self.stats.records),
                 "bases": u64_value(self.stats.bases),
@@ -452,8 +476,8 @@ impl SketchSet {
                 "filtered_elements": u64_value(self.stats.filtered),
             }
         });
-        m["provenance"] =
-            json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents});
+        m["provenance"] = json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents,
+                                 "parents_semantics": "SHA-256 footer digests of the direct input containers"});
         m
     }
 
@@ -469,6 +493,7 @@ impl SketchSet {
                 flags: BLOCK_FLAG_REQUIRED,
                 payload: s.encode(),
             })
+            .chain(self.opaque_blocks.iter().cloned())
             .collect();
         Ok(Container {
             metadata: self.metadata(),
@@ -477,10 +502,13 @@ impl SketchSet {
         .encode()?)
     }
 
-    /// Restore from `.sqsk` bytes, verifying every checksum.
+    /// Restore from `.sqsk` bytes, verifying every checksum. Descriptors are
+    /// matched by directory index. Unknown optional blocks with a known codec
+    /// and the metadata `extensions` are kept so that a copy preserves them.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let c = Container::decode(bytes, Limits::default())?;
-        let m = &c.metadata;
+        let mut r = sqsk_format::Reader::open(std::io::Cursor::new(bytes), Limits::default())?;
+        r.verify_footer()?;
+        let m = r.metadata().clone();
         let bad = |s: &str| Error::Format(sqsk_format::FormatError::Metadata(s.into()));
         let profiles = m["profiles"].as_array().ok_or_else(|| bad("profiles"))?;
         if profiles.len() != 1 {
@@ -501,24 +529,49 @@ impl SketchSet {
             return Err(bad("hash domain does not match profile"));
         }
         let mut sketches = Vec::new();
-        for (i, b) in c.blocks.iter().enumerate() {
-            match AnySketch::decode(b.block_type, &b.payload)? {
-                Some(s) => {
+        let mut opaque_blocks = Vec::new();
+        let entries = r.entries().to_vec();
+        for (i, e) in entries.iter().enumerate() {
+            let codec = Codec::from_id(e.codec_id);
+            let known_type = matches!(
+                e.block_type,
+                block_type::EXALOGLOG_PACKED
+                    | block_type::HYPERLOGLOG
+                    | block_type::EXACT_SMALL_SET
+            );
+            match (codec, known_type) {
+                (Some(_), true) => {
+                    let payload = r.read_block(i)?;
+                    let s = AnySketch::decode(e.block_type, &payload)?
+                        .ok_or_else(|| bad("unknown block"))?;
                     let d = descs
                         .iter()
                         .find(|d| d["block_index"].as_u64() == Some(i as u64))
                         .ok_or_else(|| bad("block without descriptor"))?;
-                    if d["algorithm"].as_str() != Some(s.algorithm()) || d["hash"] != first["hash"]
+                    if d["algorithm"].as_str() != Some(s.algorithm())
+                        || d["hash"] != first["hash"]
+                        || d["parameters"] != s.parameters()
                     {
                         return Err(bad("descriptor does not match block"));
                     }
                     sketches.push(s);
                 }
-                None if b.flags & BLOCK_FLAG_REQUIRED != 0 => {
-                    return Err(bad("unsupported required block"));
+                _ if e.is_required() => return Err(bad("unsupported required block")),
+                (Some(codec), false) => {
+                    let payload = r.read_block(i)?;
+                    opaque_blocks.push(Block {
+                        block_type: e.block_type,
+                        profile_id: e.profile_id,
+                        codec,
+                        flags: e.flags,
+                        payload,
+                    });
                 }
-                None => {}
+                (None, _) => {} // optional block with an unknown codec cannot be carried
             }
+        }
+        if sketches.len() != descs.len() {
+            return Err(bad("descriptor count does not match sketch blocks"));
         }
         let ex = &m["statistics"]["exact"];
         let get = |k: &str| parse_u64(&ex[k]).ok_or_else(|| bad("statistics.exact"));
@@ -548,6 +601,9 @@ impl SketchSet {
             stats,
             sources,
             parents,
+            opaque_blocks,
+            extensions: m["extensions"].clone(),
+            reference_identifiers: m["reference_identifiers"].clone(),
         })
     }
 

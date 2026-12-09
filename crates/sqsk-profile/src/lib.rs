@@ -91,6 +91,11 @@ impl Profile {
         {
             return Err(ProfileError(format!("k = {k} outside 1..=1024")));
         }
+        if let Self::ReadId { namespace, .. } = self
+            && namespace.contains('\0')
+        {
+            return Err(ProfileError("namespace must not contain NUL".into()));
+        }
         Ok(())
     }
 
@@ -255,6 +260,12 @@ impl Profile {
                 {
                     mate = id[id.len() - 1];
                     id = &id[..id.len() - 2];
+                }
+                if id.is_empty() || id.contains(&0) {
+                    return Err(ProfileError(format!(
+                        "record with empty or NUL-containing identifier (header {:?})",
+                        String::from_utf8_lossy(&rec.header)
+                    )));
                 }
                 buf.clear();
                 buf.extend_from_slice(namespace.as_bytes());

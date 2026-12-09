@@ -453,30 +453,34 @@ fn run(cli: Cli) -> Result<(), CliError> {
             force,
         } => {
             let mut merged: Option<SketchSet> = None;
+            let mut parents: Vec<String> = Vec::new();
             for f in &files {
                 let bytes = read_file(f)?;
                 let digest = hex(&bytes[bytes.len().saturating_sub(sqsk_format::FOOTER_LEN)..]);
-                let mut s = SketchSet::from_bytes(&bytes).map_err(|e| {
+                if parents.contains(&digest) {
+                    return Err(err(
+                        4,
+                        "incompatible",
+                        format!(
+                            "{}: identical to an earlier input; exact sums would double count",
+                            f.display()
+                        ),
+                    ));
+                }
+                let with_path = |e: Error| {
                     let mut c = CliError::from(e);
                     c.message = format!("{}: {}", f.display(), c.message);
                     c
-                })?;
+                };
+                let s = SketchSet::from_bytes(&bytes).map_err(with_path)?;
                 match merged.as_mut() {
-                    None => {
-                        s.add_parent(digest);
-                        merged = Some(s);
-                    }
-                    Some(m) => {
-                        s.add_parent(digest);
-                        m.merge(&s).map_err(|e| {
-                            let mut c = CliError::from(e);
-                            c.message = format!("{}: {}", f.display(), c.message);
-                            c
-                        })?;
-                    }
+                    None => merged = Some(s),
+                    Some(m) => m.merge(&s).map_err(with_path)?,
                 }
+                parents.push(digest);
             }
-            let m = merged.expect("at least two inputs");
+            let mut m = merged.expect("at least two inputs");
+            m.set_parents(parents);
             write_atomic(&output, &m.to_bytes(codec.into())?, force)?;
             eprintln!(
                 "sqsk: merged {} files into {}",

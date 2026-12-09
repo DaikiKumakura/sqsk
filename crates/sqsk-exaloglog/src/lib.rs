@@ -186,6 +186,29 @@ impl ExaLogLog {
         }
     }
 
+    /// Nonzero registers of a sparse sketch, keyed by index (no full allocation).
+    fn sparse_registers(&self) -> std::collections::BTreeMap<usize, u64> {
+        let mut map = std::collections::BTreeMap::new();
+        if let Repr::Sparse(tokens) = &self.repr {
+            let index_mask = ((1u64 << self.cfg.p) - 1) << self.cfg.t;
+            for &tok in tokens {
+                let h = token_to_hash(tok);
+                let idx = ((h & index_mask) >> self.cfg.t) as usize;
+                // Insert into a one-register view: clearing the index bits maps
+                // the hash to register 0 without changing its update value.
+                let one = [map.get(&idx).copied().unwrap_or(0)];
+                let (_, new) = updated_register(&self.cfg, &one, h & !index_mask);
+                map.insert(idx, new);
+            }
+        }
+        map
+    }
+
+    /// Whether `tokens` distinct tokens are stored sparsely (below the dense break-even).
+    pub fn is_sparse_size(cfg: &ExaLogLogConfig, tokens: usize) -> bool {
+        tokens * 4 < cfg.packed_len()
+    }
+
     /// Sparse tokens, if in sparse mode.
     pub fn tokens(&self) -> Option<Vec<u32>> {
         match &self.repr {
@@ -289,7 +312,7 @@ impl ExaLogLog {
     fn maybe_densify(&mut self) {
         if let Repr::Sparse(s) = &self.repr {
             // Break-even: 4 bytes per token versus the packed dense array.
-            if s.len() * 4 >= self.cfg.packed_len() {
+            if !Self::is_sparse_size(&self.cfg, s.len()) {
                 self.densify();
             }
         }
@@ -351,8 +374,17 @@ impl ExaLogLog {
     /// Maximum-likelihood distinct-count estimate with optional first-order
     /// bias correction (eq. 2), and the theoretical RSE as uncertainty.
     pub fn estimate_ml(&self, bias_correction: bool) -> Estimate {
-        let regs = self.registers();
-        let coeffs = MlCoefficients::from_registers(&self.cfg, &regs);
+        let coeffs = match &self.repr {
+            Repr::Dense(regs) => MlCoefficients::from_registers(&self.cfg, regs),
+            Repr::Sparse(_) => {
+                let touched = self.sparse_registers();
+                MlCoefficients::from_nonzero(
+                    &self.cfg,
+                    touched.values().copied(),
+                    self.cfg.register_count(),
+                )
+            }
+        };
         estimate::ml_estimate(&self.cfg, &coeffs, bias_correction)
     }
 }

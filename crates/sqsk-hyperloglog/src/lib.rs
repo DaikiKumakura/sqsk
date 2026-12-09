@@ -108,6 +108,10 @@ impl HyperLogLog {
         if bytes.len() != (m * 6).div_ceil(8) {
             return Err(SketchError::InvalidState("packed length mismatch".into()));
         }
+        let used = m * 6;
+        if !used.is_multiple_of(8) && (bytes[bytes.len() - 1] >> (used % 8)) != 0 {
+            return Err(SketchError::InvalidState("nonzero padding bits".into()));
+        }
         let regs = (0..m)
             .map(|i| {
                 let bit = i * 6;

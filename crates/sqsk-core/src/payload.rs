@@ -96,6 +96,11 @@ pub fn decode_exaloglog(b: &[u8]) -> Result<ExaLogLog, SketchError> {
             if tokens.windows(2).any(|w| w[0] >= w[1]) {
                 return Err(bad("tokens not strictly increasing"));
             }
+            if !ExaLogLog::is_sparse_size(&cfg, tokens.len()) {
+                return Err(bad(
+                    "sparse representation above the dense break-even (non-canonical)",
+                ));
+            }
             ExaLogLog::from_tokens(cfg, &tokens)?
         }
         r => return Err(bad(format!("unknown ExaLogLog representation {r}"))),

@@ -315,3 +315,24 @@ fn martingale_accuracy_and_consistency() {
     // the martingale's sketch is an ordinary ExaLogLog state
     assert!(m.sketch().estimate_ml(true).value.unwrap() > 0.0);
 }
+
+#[test]
+fn sparse_estimate_equals_dense_estimate() {
+    let cfg = ExaLogLogConfig::new(2, 20, 11).unwrap();
+    let mut g = sqsk_hash::SplitMix64::new(77);
+    for n in [0usize, 1, 5, 50, 300] {
+        let mut sp = ExaLogLog::new(cfg);
+        let mut de = ExaLogLog::new_dense(cfg);
+        for _ in 0..n {
+            let h = g.next();
+            sp.add(h);
+            de.add(h);
+        }
+        assert!(sp.is_sparse() || n == 0 || !ExaLogLog::is_sparse_size(&cfg, n));
+        assert_eq!(
+            sp.estimate_ml(true).value,
+            de.estimate_ml(true).value,
+            "n={n}"
+        );
+    }
+}

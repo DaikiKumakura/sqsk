@@ -51,8 +51,10 @@ without hashing the whole file.
 
 Payloads must lie between the directory checksum and the footer, and must not
 overlap. A reader must reject the file if a required block has an unknown
-type or codec. Unknown optional blocks are skipped, and a compatible copy
-preserves them.
+type or codec. Unknown optional blocks are skipped. A copy (decode then
+re-encode) preserves unknown optional blocks with a known codec and the
+metadata `extensions`; a merge drops them, because their contents cannot be
+combined.
 
 Block type ranges:
 
@@ -76,6 +78,7 @@ ECMAScript number formatting, minimal escaping), with these additional rules:
 - Integers with an absolute value above 2^53−1 are written as decimal strings.
 - Non-finite numbers are not allowed.
 - Duplicate keys make the file invalid.
+- Readers reject metadata that is not byte-identical to its canonical form.
 - Strings are stored exactly as given, without Unicode normalisation.
   Producers should emit NFC.
 - Timestamps are RFC 3339 strings in UTC with a `Z` suffix. The 0.1 producer

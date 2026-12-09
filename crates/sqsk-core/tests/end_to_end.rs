@@ -196,3 +196,64 @@ fn payload_decoders_reject_garbage() {
     evil.extend_from_slice(&u32::MAX.to_le_bytes());
     assert!(payload::decode_exaloglog(&evil).is_err());
 }
+
+#[test]
+fn unknown_optional_blocks_and_extensions_survive_a_copy() {
+    use sqsk_format::{Block, Container, Limits, registry::BLOCK_FLAG_REQUIRED};
+    let fa = random_fasta(9, 5, 300);
+    let set = SketchSet::build(&cfg(), &write_tmp("opaque.fa", fa.as_bytes())).unwrap();
+    let mut c = Container::decode(
+        &set.to_bytes(Codec::Uncompressed).unwrap(),
+        Limits::default(),
+    )
+    .unwrap();
+    // A future optional block placed *first* shifts every known block's index.
+    c.blocks.insert(
+        0,
+        Block {
+            block_type: 0xF001,
+            profile_id: 0,
+            codec: Codec::Uncompressed,
+            flags: 0,
+            payload: b"future".to_vec(),
+        },
+    );
+    for d in c.metadata["sketch_descriptors"].as_array_mut().unwrap() {
+        let i = d["block_index"].as_u64().unwrap();
+        d["block_index"] = (i + 1).into();
+    }
+    c.metadata["extensions"] = serde_json::json!({"org.example": {"x": 1}});
+    let bytes = c.encode().unwrap();
+    let restored = SketchSet::from_bytes(&bytes).unwrap();
+    assert_eq!(restored.sketches(), set.sketches());
+    let copy = Container::decode(
+        &restored.to_bytes(Codec::Uncompressed).unwrap(),
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(
+        copy.blocks
+            .iter()
+            .any(|b| b.block_type == 0xF001 && b.payload == b"future")
+    );
+    assert_eq!(copy.metadata["extensions"]["org.example"]["x"], 1);
+    // An unknown *required* block makes the file unreadable.
+    c.blocks[0].flags = BLOCK_FLAG_REQUIRED;
+    assert!(SketchSet::from_bytes(&c.encode().unwrap()).is_err());
+}
+
+#[test]
+fn tiny_sparse_payload_with_huge_precision_is_cheap() {
+    // p = 26 sparse with no tokens: estimation must not allocate 2^26 registers.
+    let mut payload = vec![1u8, 0, 0, 38, 26, 1];
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let s = AnySketch::decode(
+        sqsk_format::registry::block_type::EXALOGLOG_PACKED,
+        &payload,
+    )
+    .unwrap()
+    .unwrap();
+    let t = std::time::Instant::now();
+    let _ = s.estimate();
+    assert!(t.elapsed() < std::time::Duration::from_secs(1));
+}

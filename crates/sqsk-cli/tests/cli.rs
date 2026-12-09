@@ -122,6 +122,28 @@ fn build_stats_inspect_verify_merge() {
             .len(),
         2
     );
+    // merging a file with itself would double count exact sums: exit code 4
+    assert_eq!(
+        sqsk(&["merge", &s(&out), &s(&out), "-o", &s(&d.join("y.sqsk"))])
+            .status
+            .code(),
+        Some(4)
+    );
+    // provenance lists only direct parents, not grandparents
+    let mm = d.join("mm.sqsk");
+    assert!(
+        sqsk(&["merge", &s(&merged), &s(&out), "-o", &s(&mm)])
+            .status
+            .success()
+    );
+    let v: serde_json::Value = serde_json::from_slice(&sqsk(&["inspect", &s(&mm)]).stdout).unwrap();
+    assert_eq!(
+        v["metadata"]["provenance"]["parents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     // incompatible merge: exit code 4
     let out3 = d.join("c.sqsk");
     assert!(

@@ -44,11 +44,24 @@ impl MlCoefficients {
 
     /// Algorithm 3: accumulate coefficients over all registers.
     pub fn from_registers(cfg: &ExaLogLogConfig, regs: &[u64]) -> Self {
+        Self::from_nonzero(cfg, regs.iter().copied().filter(|&r| r != 0), regs.len())
+    }
+
+    /// Coefficients from the nonzero registers only; the remaining
+    /// `register_count - nonzero` registers are in the initial state. This
+    /// lets sparse sketches be estimated without allocating all registers.
+    pub fn from_nonzero(
+        cfg: &ExaLogLogConfig,
+        nonzero: impl IntoIterator<Item = u64>,
+        register_count: usize,
+    ) -> Self {
         let q = 64 - u32::from(cfg.p);
         let d = u64::from(cfg.d);
         let mut alpha: u128 = 0;
         let mut beta = vec![0u64; 65];
-        for &r in regs {
+        let mut seen = 0usize;
+        for r in nonzero {
+            seen += 1;
             let u = r >> d;
             alpha += alpha_contrib_scaled(cfg, u);
             if u >= 1 {
@@ -66,6 +79,7 @@ impl MlCoefficients {
                 }
             }
         }
+        alpha += (register_count - seen) as u128 * alpha_contrib_scaled(cfg, 0);
         Self {
             alpha_scaled: alpha,
             beta,

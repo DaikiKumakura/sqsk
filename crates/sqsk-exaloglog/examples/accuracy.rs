@@ -9,7 +9,10 @@ fn main() {
     for &(t, d, p) in &[(2u8, 20u8, 8u8), (2, 20, 11)] {
         let c = ExaLogLogConfig::new(t, d, p).unwrap();
         let rse = theoretical_rse(&c);
-        println!("ELL(t={t}, d={d}, p={p}), theoretical asymptotic RSE {:.4}%, {trials} trials", rse * 100.0);
+        println!(
+            "ELL(t={t}, d={d}, p={p}), theoretical asymptotic RSE {:.4}%, {trials} trials",
+            rse * 100.0
+        );
         println!("| n | mean rel. error | RMSE | RMSE / theory | 95% coverage |");
         println!("|---:|---:|---:|---:|---:|");
         for &n in &[1usize, 10, 100, 1_000, 10_000, 100_000, 1_000_000] {
@@ -17,7 +20,8 @@ fn main() {
             let mut cov = 0usize;
             for trial in 0..trials {
                 let mut s = ExaLogLog::new_dense(c);
-                let mut g = SplitMix64::new((trial as u64) * 0x9e37_79b9 + n as u64 * 31 + u64::from(p));
+                let mut g =
+                    SplitMix64::new((trial as u64) * 0x9e37_79b9 + n as u64 * 31 + u64::from(p));
                 for _ in 0..n {
                     s.add(g.next());
                 }

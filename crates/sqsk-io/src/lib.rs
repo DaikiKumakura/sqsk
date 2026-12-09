@@ -120,6 +120,44 @@ impl<R: Read> Read for Tee<R> {
     }
 }
 
+type RawReader = BufReader<Tee<Box<dyn Read>>>;
+
+/// Decodes every concatenated zstd frame until the raw input is exhausted, so
+/// multi-frame files are read completely and the source digest covers all bytes.
+struct MultiZstd {
+    dec: Option<ruzstd::decoding::StreamingDecoder<RawReader, ruzstd::decoding::FrameDecoder>>,
+}
+
+fn zstd_err(e: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, e.to_string())
+}
+
+impl MultiZstd {
+    fn new(raw: RawReader) -> io::Result<Self> {
+        let dec = ruzstd::decoding::StreamingDecoder::new(raw).map_err(zstd_err)?;
+        Ok(Self { dec: Some(dec) })
+    }
+}
+
+impl Read for MultiZstd {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let Some(dec) = self.dec.as_mut() else {
+                return Ok(0);
+            };
+            let n = dec.read(buf)?;
+            if n > 0 || buf.is_empty() {
+                return Ok(n);
+            }
+            let mut raw = self.dec.take().expect("decoder present").into_inner();
+            if raw.fill_buf()?.is_empty() {
+                return Ok(0);
+            }
+            self.dec = Some(ruzstd::decoding::StreamingDecoder::new(raw).map_err(zstd_err)?);
+        }
+    }
+}
+
 /// An opened input.
 pub struct Input {
     /// Decompressed byte stream.
@@ -158,11 +196,7 @@ pub fn from_reader(raw: Box<dyn Read>) -> Result<Input, InputError> {
             1 << 16,
             flate2::bufread::MultiGzDecoder::new(buffered),
         )),
-        Compression::Zstd => {
-            let dec = ruzstd::decoding::StreamingDecoder::new(buffered)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            Box::new(BufReader::with_capacity(1 << 16, dec))
-        }
+        Compression::Zstd => Box::new(BufReader::with_capacity(1 << 16, MultiZstd::new(buffered)?)),
         c => return Err(InputError::UnsupportedCompression(c)),
     };
     Ok(Input {

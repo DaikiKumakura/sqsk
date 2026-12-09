@@ -384,6 +384,12 @@ impl<R: Read + Seek> Reader<R> {
         }
         let metadata = canonical_json::parse_strict(&meta)
             .map_err(|e| FormatError::Metadata(e.to_string()))?;
+        // Metadata must be stored in canonical form, so decode/encode is the identity.
+        if canonical_json::to_canonical(&metadata).ok().as_deref() != Some(meta.as_slice()) {
+            return Err(FormatError::Metadata(
+                "metadata is not canonical JSON (RFC 8785 + SQSK rules)".into(),
+            ));
+        }
         validate_metadata(&metadata)?;
         inner.seek(SeekFrom::Start(dir_offset))?;
         let mut dir = vec![0u8; dir_len as usize];
