@@ -5,7 +5,7 @@
 
 use crate::estimate::alpha_contrib_scaled;
 use crate::{ExaLogLog, ExaLogLogConfig, updated_register};
-use sqsk_core::{Cardinality, Estimate, EstimateStatus, InsertHash, Sketch, relative_interval};
+use sqsk_types::{Cardinality, Estimate, EstimateStatus, InsertHash, Sketch, relative_interval};
 
 /// ExaLogLog sketch with an attached martingale estimator.
 #[derive(Debug, Clone)]

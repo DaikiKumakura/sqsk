@@ -12,11 +12,11 @@
 
 #![forbid(unsafe_code)]
 
-use sqsk_core::{
+use sqsk_exaloglog::{ExaLogLogConfig, MlCoefficients, bias_correction_constant, solve_ml};
+use sqsk_types::{
     Cardinality, Estimate, EstimateStatus, InsertHash, Mergeable, Sketch, SketchError,
     relative_interval,
 };
-use sqsk_exaloglog::{ExaLogLogConfig, MlCoefficients, bias_correction_constant, solve_ml};
 
 /// Smallest supported precision.
 pub const MIN_P: u8 = 3;

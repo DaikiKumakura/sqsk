@@ -1,8 +1,8 @@
 //! Maximum-likelihood estimation (paper section 3.2 and appendix A).
 
 use crate::ExaLogLogConfig;
-use sqsk_core::math::hurwitz_zeta;
-use sqsk_core::{Estimate, EstimateStatus, relative_interval};
+use sqsk_types::math::hurwitz_zeta;
+use sqsk_types::{Estimate, EstimateStatus, relative_interval};
 
 /// Version of the ML estimator implementation.
 pub const ML_ESTIMATOR_VERSION: u32 = 1;

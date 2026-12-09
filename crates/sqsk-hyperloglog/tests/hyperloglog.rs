@@ -2,9 +2,9 @@
 
 use proptest::prelude::*;
 use serde_json::Value;
-use sqsk_core::{EstimateStatus, Mergeable};
 use sqsk_hash::SplitMix64;
 use sqsk_hyperloglog::*;
+use sqsk_types::{EstimateStatus, Mergeable};
 
 fn fixtures() -> Value {
     let path = concat!(

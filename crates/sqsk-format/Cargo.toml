@@ -1,0 +1,23 @@
+[package]
+name = "sqsk-format"
+description = "The SQSK binary container: canonical metadata, block directory, codecs, integrity"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+crc32c = "0.6"
+sha2 = "0.10"
+ruzstd = "0.8"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

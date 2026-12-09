@@ -1,9 +1,9 @@
 //! ExaLogLog correctness tests: published constants, invariants and accuracy.
 
 use proptest::prelude::*;
-use sqsk_core::{Cardinality, EstimateStatus, Mergeable};
 use sqsk_exaloglog::*;
 use sqsk_hash::SplitMix64;
+use sqsk_types::{Cardinality, EstimateStatus, Mergeable};
 
 fn cfg(t: u8, d: u8, p: u8) -> ExaLogLogConfig {
     ExaLogLogConfig::new(t, d, p).unwrap()

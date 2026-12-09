@@ -1,5 +1,5 @@
 [package]
-name = "sqsk-core"
+name = "sqsk-types"
 description = "Core types and capability traits for SQSK sketches"
 version.workspace = true
 edition.workspace = true

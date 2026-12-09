@@ -16,7 +16,7 @@ mod martingale;
 pub use estimate::{MlCoefficients, bias_correction_constant, mvp_ml, solve_ml, theoretical_rse};
 pub use martingale::MartingaleExaLogLog;
 
-use sqsk_core::{Cardinality, Estimate, InsertHash, Mergeable, Sketch, SketchError};
+use sqsk_types::{Cardinality, Estimate, InsertHash, Mergeable, Sketch, SketchError};
 use std::collections::BTreeSet;
 
 /// Token parameter `v`: hash tokens keep `v` low hash bits plus a 6-bit NLZ,

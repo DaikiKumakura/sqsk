@@ -9,7 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-sqsk-core = { path = "../sqsk-core" }
+sqsk-types = { path = "../sqsk-types" }
 
 [dev-dependencies]
 proptest = "1"
