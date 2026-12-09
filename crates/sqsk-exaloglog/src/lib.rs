@@ -13,7 +13,7 @@
 mod estimate;
 mod martingale;
 
-pub use estimate::{MlCoefficients, bias_correction_constant, mvp_ml, theoretical_rse};
+pub use estimate::{MlCoefficients, bias_correction_constant, mvp_ml, solve_ml, theoretical_rse};
 pub use martingale::MartingaleExaLogLog;
 
 use sqsk_core::{Cardinality, Estimate, InsertHash, Mergeable, Sketch, SketchError};

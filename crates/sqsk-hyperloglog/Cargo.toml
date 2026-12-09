@@ -1,0 +1,21 @@
+[package]
+name = "sqsk-hyperloglog"
+description = "HyperLogLog with Ertl's improved raw and maximum-likelihood estimators"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-core = { path = "../sqsk-core" }
+sqsk-exaloglog = { path = "../sqsk-exaloglog" }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+sqsk-hash = { path = "../sqsk-hash" }
+
+[lints]
+workspace = true

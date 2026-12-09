@@ -449,6 +449,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqsk-hyperloglog"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-core",
+ "sqsk-exaloglog",
+ "sqsk-hash",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

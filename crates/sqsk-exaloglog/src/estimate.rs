@@ -32,6 +32,16 @@ pub(crate) fn alpha_contrib_scaled(cfg: &ExaLogLogConfig, u: u64) -> u128 {
 }
 
 impl MlCoefficients {
+    /// Coefficients from raw parts: `alpha * 2^(64-p)`, `beta` (length 65).
+    pub fn from_parts(alpha_scaled: u128, beta: Vec<u64>, p: u8) -> Self {
+        assert_eq!(beta.len(), 65, "beta must have 65 entries");
+        Self {
+            alpha_scaled,
+            beta,
+            p,
+        }
+    }
+
     /// Algorithm 3: accumulate coefficients over all registers.
     pub fn from_registers(cfg: &ExaLogLogConfig, regs: &[u64]) -> Self {
         let q = 64 - u32::from(cfg.p);
@@ -64,9 +74,11 @@ impl MlCoefficients {
     }
 }
 
-/// Solve the ML equation; returns `(n_hat_ml, iterations, converged)` or
-/// `None` for the empty / saturated cases.
-pub(crate) fn solve(m: f64, coeffs: &MlCoefficients) -> Result<(f64, u32, bool), EstimateStatus> {
+/// Solve the ML equation for `m` registers; returns
+/// `(n_hat_ml, iterations, converged)`, or the status for the empty and
+/// saturated cases. The solver is shared by every sketch whose likelihood has
+/// the shape of eq. 13 (e.g. HyperLogLog, which is ELL with t = 0, d = 0).
+pub fn solve_ml(m: f64, coeffs: &MlCoefficients) -> Result<(f64, u32, bool), EstimateStatus> {
     let umin = coeffs.beta.iter().position(|&b| b > 0);
     let Some(umin) = umin else {
         return Err(EstimateStatus::Empty);
@@ -171,7 +183,7 @@ pub(crate) fn ml_estimate(
         uncertainty: None,
         iterations: None,
     };
-    match solve(m, coeffs) {
+    match solve_ml(m, coeffs) {
         Err(EstimateStatus::Empty) => {
             est.status = EstimateStatus::Empty;
             est.value = Some(0.0);

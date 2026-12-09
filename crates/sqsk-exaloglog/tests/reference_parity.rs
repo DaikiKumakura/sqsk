@@ -28,7 +28,11 @@ fn build(c: ExaLogLogConfig, seed: u64, n: usize) -> ExaLogLog {
     for _ in 0..n {
         let h = g.next();
         let r = g.next();
-        s.add(if r.is_multiple_of(8) { h >> ((r >> 3) % 64) } else { h });
+        s.add(if r.is_multiple_of(8) {
+            h >> ((r >> 3) % 64)
+        } else {
+            h
+        });
     }
     s
 }

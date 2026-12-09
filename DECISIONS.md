@@ -40,3 +40,10 @@ Each ADR records a consequential decision, its rationale and status.
 ## ADR-0009 — Default ExaLogLog configuration
 - Status: accepted. ELL(t=2, d=20, p=11): 28-bit registers, 7168 bytes packed, MVP 3.67, theoretical asymptotic RSE 0.80 % (section 11 target ~0.8 %). ELL(2, 24) at p = 11 gives 0.76 % at 8 KiB and remains available.
 - The theoretical RSE is asymptotic. For n/m below about 200 the empirical error is smaller, so reported intervals are conservative there (tested).
+
+## ADR-0010 — HyperLogLog
+- Status: accepted.
+- Register mapping and 6-bit packed layout follow hash4j (Apache-2.0) so states are interchangeable; implementation is SQSK's own, from Ertl (arXiv:1702.01284).
+- Estimators: Ertl's improved raw estimator (eq. 32, "hyperloglog-improved-raw") and the ML estimate with first-order bias correction ("hyperloglog-ml-bias-corrected", the default), solved with the ExaLogLog likelihood solver because HLL equals ELL(t=0, d=0) up to hash-bit order.
+- Parity with hash4j 0.20.0 (2026-12-09): 35 register states byte-identical, ML estimates within 1e-7 relative (differences of order 1e-8 stem from solver stopping rules), 3 downsize states byte-identical. hash4j's CORRECTED_RAW is a different estimator and is not compared.
+- HLL++ (sparse representation and Google bias correction) is scheduled for 0.2 (ADR-0001).
