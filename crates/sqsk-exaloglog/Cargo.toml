@@ -1,0 +1,20 @@
+[package]
+name = "sqsk-exaloglog"
+description = "ExaLogLog distinct counting (Ertl 2025), implemented from the published paper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-core = { path = "../sqsk-core" }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+sqsk-hash = { path = "../sqsk-hash" }
+
+[lints]
+workspace = true

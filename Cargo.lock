@@ -424,6 +424,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqsk-core"
+version = "0.0.1"
+
+[[package]]
+name = "sqsk-exaloglog"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-core",
+ "sqsk-hash",
+]
+
+[[package]]
 name = "sqsk-hash"
 version = "0.0.1"
 dependencies = [

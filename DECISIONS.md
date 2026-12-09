@@ -30,3 +30,13 @@ Each ADR records a consequential decision, its rationale and status.
 
 ## ADR-0007 — Canonical k-mers for sourmash compatibility
 - Status: accepted. The native profile canonicalises by lexicographic minimum of k-mer and reverse complement (section 8.3). The sourmash-compatible profile follows sourmash exactly: hash both orientations and keep the minimum hash.
+
+## ADR-0008 — ExaLogLog implemented from the paper; reference code used only as a black box
+- Status: accepted.
+- The ExaLogLog paper's reference code (dynatrace-research/exaloglog-paper) is licensed for internal, non-production use only and forbids modification and redistribution. SQSK therefore implements ExaLogLog independently from the published paper (arXiv:2402.13726: Algorithms 2, 3, 5, 6, equations 1, 2, 11, 13-18, appendix A). No reference source code or constant table is copied; the ML bias-correction constant is computed from equation 2 via the Hurwitz zeta function.
+- The reference implementation is executed only by `scripts/reference/gen_exaloglog_vectors.sh` (fetched into a temporary directory at a pinned commit) to produce parity fixtures: register states must match byte for byte and estimates to 1e-9 relative.
+- Result (2026-12-09): 48 state/estimate cases and 4 reduction/merge cases match bit-exactly.
+
+## ADR-0009 — Default ExaLogLog configuration
+- Status: accepted. ELL(t=2, d=20, p=11): 28-bit registers, 7168 bytes packed, MVP 3.67, theoretical asymptotic RSE 0.80 % (section 11 target ~0.8 %). ELL(2, 24) at p = 11 gives 0.76 % at 8 KiB and remains available.
+- The theoretical RSE is asymptotic. For n/m below about 200 the empirical error is smaller, so reported intervals are conservative there (tested).
