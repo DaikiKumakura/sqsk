@@ -4,6 +4,16 @@ use sqsk_hash::*;
 
 proptest! {
     #[test]
+    fn oneshot_equals_streaming(data in proptest::collection::vec(any::<u8>(), 0..600), seed in any::<u64>()) {
+        let h = ElementHasher::new(HashAlgorithm::Xxh3_64, seed, "dna-kmer").unwrap();
+        let mut whole = Vec::new();
+        whole.extend_from_slice(&8u32.to_le_bytes());
+        whole.extend_from_slice(b"dna-kmer");
+        whole.extend_from_slice(&data);
+        prop_assert_eq!(h.hash(&data), xxh3_64(&whole, seed));
+    }
+
+    #[test]
     fn domain_separation(data in proptest::collection::vec(any::<u8>(), 0..64)) {
         let a = ElementHasher::new(HashAlgorithm::Xxh3_64, 0, "dna-kmer").unwrap();
         let b = ElementHasher::new(HashAlgorithm::Xxh3_64, 0, "read-id").unwrap();

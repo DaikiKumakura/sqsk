@@ -214,10 +214,20 @@ impl ElementHasher {
         match self.algorithm {
             HashAlgorithm::SourmashMurmur64 => sourmash_hash(element, self.seed as u32),
             HashAlgorithm::Xxh3_64 => {
-                let mut h = xxhash_rust::xxh3::Xxh3::with_seed(self.seed);
-                h.update(&self.prefix);
-                h.update(element);
-                h.digest()
+                // One-shot hashing over a stack buffer for short elements;
+                // identical output to the streaming path.
+                let total = self.prefix.len() + element.len();
+                if total <= 256 {
+                    let mut buf = [0u8; 256];
+                    buf[..self.prefix.len()].copy_from_slice(&self.prefix);
+                    buf[self.prefix.len()..total].copy_from_slice(element);
+                    xxhash_rust::xxh3::xxh3_64_with_seed(&buf[..total], self.seed)
+                } else {
+                    let mut h = xxhash_rust::xxh3::Xxh3::with_seed(self.seed);
+                    h.update(&self.prefix);
+                    h.update(element);
+                    h.digest()
+                }
             }
             HashAlgorithm::Xxh3_128 => {
                 let mut h = xxhash_rust::xxh3::Xxh3::with_seed(self.seed);
