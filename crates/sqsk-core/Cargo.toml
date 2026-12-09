@@ -1,0 +1,27 @@
+[package]
+name = "sqsk-core"
+description = "SQSK: build, persist, merge and query probabilistic sketches of biological datasets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json = "1"
+sqsk-types = { path = "../sqsk-types" }
+sqsk-hash = { path = "../sqsk-hash" }
+sqsk-exaloglog = { path = "../sqsk-exaloglog" }
+sqsk-hyperloglog = { path = "../sqsk-hyperloglog" }
+sqsk-exact = { path = "../sqsk-exact" }
+sqsk-format = { path = "../sqsk-format" }
+sqsk-io = { path = "../sqsk-io" }
+sqsk-fastx = { path = "../sqsk-fastx" }
+sqsk-profile = { path = "../sqsk-profile" }
+
+[dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[lints]
+workspace = true

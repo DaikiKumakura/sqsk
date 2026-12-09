@@ -498,6 +498,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "sqsk-core"
+version = "0.0.1"
+dependencies = [
+ "flate2",
+ "serde_json",
+ "sqsk-exact",
+ "sqsk-exaloglog",
+ "sqsk-fastx",
+ "sqsk-format",
+ "sqsk-hash",
+ "sqsk-hyperloglog",
+ "sqsk-io",
+ "sqsk-profile",
+ "sqsk-types",
+]
+
+[[package]]
+name = "sqsk-exact"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "sqsk-types",
+]
+
+[[package]]
 name = "sqsk-exaloglog"
 version = "0.0.1"
 dependencies = [

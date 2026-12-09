@@ -1,0 +1,18 @@
+[package]
+name = "sqsk-exact"
+description = "Exact statistics for SQSK: exact small sets of element hashes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-types = { path = "../sqsk-types" }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

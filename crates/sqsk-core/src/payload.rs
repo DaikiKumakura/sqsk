@@ -1,0 +1,145 @@
+//! Wire encodings of sketch payloads (wire version 1). Every field is
+//! explicit and little-endian; no in-memory layout is ever serialized.
+
+use sqsk_exact::ExactSmallSet;
+use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
+use sqsk_hyperloglog::HyperLogLog;
+use sqsk_types::SketchError;
+
+/// Current payload wire version.
+pub const WIRE_VERSION: u16 = 1;
+
+fn bad(m: impl Into<String>) -> SketchError {
+    SketchError::InvalidState(m.into())
+}
+
+struct Cursor<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], SketchError> {
+        let end = self.i.checked_add(n).filter(|&e| e <= self.b.len()).ok_or_else(|| bad("payload truncated"))?;
+        let s = &self.b[self.i..end];
+        self.i = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, SketchError> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, SketchError> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().expect("2")))
+    }
+    fn u32(&mut self) -> Result<u32, SketchError> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4")))
+    }
+    fn u64(&mut self) -> Result<u64, SketchError> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8")))
+    }
+    fn finish(&self) -> Result<(), SketchError> {
+        if self.i == self.b.len() { Ok(()) } else { Err(bad("trailing bytes in payload")) }
+    }
+    fn version(&mut self) -> Result<(), SketchError> {
+        let v = self.u16()?;
+        if v == WIRE_VERSION { Ok(()) } else { Err(bad(format!("unsupported payload wire version {v}"))) }
+    }
+}
+
+/// ExaLogLog: `u16 wire | u8 t | u8 d | u8 p | u8 repr (0 dense packed, 1 sparse) |`
+/// dense: packed registers; sparse: `u32 n | n x u32 tokens (strictly increasing)`.
+pub fn encode_exaloglog(s: &ExaLogLog) -> Vec<u8> {
+    let c = s.config();
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&[c.t(), c.d(), c.p()]);
+    match s.tokens() {
+        Some(tokens) => {
+            out.push(1);
+            out.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+            for t in tokens {
+                out.extend_from_slice(&t.to_le_bytes());
+            }
+        }
+        None => {
+            out.push(0);
+            out.extend_from_slice(&s.to_packed_bytes());
+        }
+    }
+    out
+}
+
+/// Decode [`encode_exaloglog`].
+pub fn decode_exaloglog(b: &[u8]) -> Result<ExaLogLog, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let cfg = ExaLogLogConfig::new(c.u8()?, c.u8()?, c.u8()?)?;
+    let s = match c.u8()? {
+        0 => ExaLogLog::from_packed_bytes(cfg, c.take(cfg.packed_len())?)?,
+        1 => {
+            let n = c.u32()? as usize;
+            if n.checked_mul(4).is_none_or(|len| len > b.len()) {
+                return Err(bad("token count exceeds payload"));
+            }
+            let tokens = (0..n).map(|_| c.u32()).collect::<Result<Vec<_>, _>>()?;
+            if tokens.windows(2).any(|w| w[0] >= w[1]) {
+                return Err(bad("tokens not strictly increasing"));
+            }
+            ExaLogLog::from_tokens(cfg, &tokens)?
+        }
+        r => return Err(bad(format!("unknown ExaLogLog representation {r}"))),
+    };
+    c.finish()?;
+    Ok(s)
+}
+
+/// HyperLogLog: `u16 wire | u8 p | 6-bit packed registers`.
+pub fn encode_hyperloglog(s: &HyperLogLog) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(s.p());
+    out.extend_from_slice(&s.to_packed_bytes());
+    out
+}
+
+/// Decode [`encode_hyperloglog`].
+pub fn decode_hyperloglog(b: &[u8]) -> Result<HyperLogLog, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let p = c.u8()?;
+    if !(sqsk_hyperloglog::MIN_P..=sqsk_hyperloglog::MAX_P).contains(&p) {
+        return Err(bad(format!("HyperLogLog precision {p} out of range")));
+    }
+    let s = HyperLogLog::from_packed_bytes(p, c.take(((1usize << p) * 6).div_ceil(8))?)?;
+    c.finish()?;
+    Ok(s)
+}
+
+/// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.
+pub fn encode_exact_set(s: &ExactSmallSet) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(u8::from(s.overflowed()));
+    out.extend_from_slice(&s.capacity().to_le_bytes());
+    let hs: Vec<u64> = s.hashes().collect();
+    out.extend_from_slice(&(hs.len() as u64).to_le_bytes());
+    for h in hs {
+        out.extend_from_slice(&h.to_le_bytes());
+    }
+    out
+}
+
+/// Decode [`encode_exact_set`].
+pub fn decode_exact_set(b: &[u8]) -> Result<ExactSmallSet, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let flags = c.u8()?;
+    if flags > 1 {
+        return Err(bad("unknown exact-set flags"));
+    }
+    let cap = c.u32()?;
+    let n = c.u64()?;
+    if n.checked_mul(8).is_none_or(|len| len > b.len() as u64) {
+        return Err(bad("hash count exceeds payload"));
+    }
+    let hs = (0..n).map(|_| c.u64()).collect::<Result<Vec<_>, _>>()?;
+    c.finish()?;
+    ExactSmallSet::from_parts(cap, flags == 1, &hs)
+}
