@@ -44,7 +44,8 @@ jobs:
           bash scripts/reference/gen_exaloglog_vectors.sh
           bash scripts/reference/gen_hyperloglog_vectors.sh
           bash scripts/reference/gen_ultraloglog_vectors.sh
-          git diff --exit-code -I '"java":' tests/reference-parity/exaloglog tests/reference-parity/hyperloglog tests/reference-parity/ultraloglog
+          bash scripts/reference/gen_hllpp_vectors.sh
+          git diff --exit-code -I '"java":' tests/reference-parity/exaloglog tests/reference-parity/hyperloglog tests/reference-parity/ultraloglog tests/reference-parity/hllpp
       - name: Regenerate Python-based fixtures and compare
         run: |
           python scripts/reference/gen_hash_vectors.py > tests/reference-parity/hash/vectors.json

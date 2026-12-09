@@ -17,6 +17,7 @@ sqsk-hyperloglog = { path = "../sqsk-hyperloglog" }
 sqsk-ultraloglog = { path = "../sqsk-ultraloglog" }
 sqsk-fracminhash = { path = "../sqsk-fracminhash" }
 sqsk-theta = { path = "../sqsk-theta" }
+sqsk-hllpp = { path = "../sqsk-hllpp" }
 md-5 = "0.10"
 sqsk-exact = { path = "../sqsk-exact" }
 sqsk-format = { path = "../sqsk-format" }

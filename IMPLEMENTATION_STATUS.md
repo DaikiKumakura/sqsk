@@ -8,12 +8,13 @@ exists in the current release. The machine-readable matrix with evidence is
 |---|---|---|
 | Hash registry | XXH3-64/128, sourmash MurmurHash3, SHA-256, HMAC-SHA-256 | — |
 | ExaLogLog | complete (dense, sparse, ML, martingale, merge, reduce) | 128-bit hash analysis, aligned block type 0.4 |
-| HyperLogLog | complete (dense, improved raw, ML, merge, reduce) | HyperLogLog++ 0.2 |
+| HyperLogLog | complete (dense, improved raw, ML, merge, reduce) | — |
 | Exact small set | complete | exact frequency histogram 0.4 |
 | UltraLogLog | complete (ML, optimal FGRA, merge, downsize; hash4j parity) | — |
 | FracMinHash (DNA) + sourmash JSON export | complete (sourmash 4.9.4 parity) | protein/Dayhoff/HP, import, manifests, ZIP |
 | Theta | complete (union, intersection, A-not-B; DataSketches parity) | DataSketches binary format interop |
-| Bottom-k, MinHash, HyperLogLog++ | not implemented | 0.2 |
+| HyperLogLog++ | complete (sparse + normal, bias correction; zetasketch parity) | merge across precisions; zetasketch proto interop |
+| Bottom-k, MinHash | not implemented | 0.2 |
 | SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
 | Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |

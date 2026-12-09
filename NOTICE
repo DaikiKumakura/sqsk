@@ -6,3 +6,9 @@ Copyright Dynatrace LLC, licensed under the Apache License, Version 2.0:
 - crates/sqsk-ultraloglog/src/tables.rs: estimation factors and register
   contributions of the optimal FGRA estimator for UltraLogLog (hash4j 0.20.0).
 The UltraLogLog register layout, merge and downsize algorithms follow hash4j.
+
+This product includes data from zetasketch (https://github.com/google/zetasketch),
+Copyright 2019 Google LLC, licensed under the Apache License, Version 2.0:
+- crates/sqsk-hllpp/src/data.rs: empirical HyperLogLog++ bias-correction data
+  (mean and bias tables for precisions 10 to 18) from zetasketch 0.1.0.
+The HyperLogLog++ sparse encoding, buffering and conversion rules follow zetasketch.

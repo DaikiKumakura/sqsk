@@ -4,6 +4,7 @@
 use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
+use sqsk_hllpp::{HyperLogLogPlusPlus, Repr as HllppRepr};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_theta::ThetaSketch;
 use sqsk_types::SketchError;
@@ -222,6 +223,69 @@ pub fn decode_theta(b: &[u8]) -> Result<ThetaSketch, SketchError> {
     let v: Vec<u64> = (0..n).map(|_| c.u64()).collect::<Result<_, _>>()?;
     c.finish()?;
     ThetaSketch::from_parts(lg_k, theta, &v)
+}
+
+/// HyperLogLog++: `u16 wire | u8 p | u8 sp | u8 representation` then either
+/// (0, sparse) `u32 n | n x u32 data (sorted) | u32 m | m x u32 buffer (sorted)`
+/// or (1, normal) `2^p` one-byte registers.
+pub fn encode_hllpp(s: &HyperLogLogPlusPlus) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&[s.p(), s.sp()]);
+    match s.repr() {
+        HllppRepr::Sparse { data, buffer } => {
+            out.push(0);
+            for list in [data.to_vec(), buffer.iter().copied().collect()] {
+                out.extend_from_slice(&(list.len() as u32).to_le_bytes());
+                for v in list {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+        HllppRepr::Normal(regs) => {
+            out.push(1);
+            out.extend_from_slice(regs);
+        }
+    }
+    out
+}
+
+/// Decode [`encode_hllpp`].
+pub fn decode_hllpp(b: &[u8]) -> Result<HyperLogLogPlusPlus, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let p = c.u8()?;
+    let sp = c.u8()?;
+    if !(sqsk_hllpp::MIN_P..=sqsk_hllpp::MAX_P).contains(&p)
+        || !(p..=sqsk_hllpp::MAX_SP).contains(&sp)
+    {
+        return Err(bad(format!(
+            "HyperLogLog++ precisions p={p} sp={sp} out of range"
+        )));
+    }
+    let repr = match c.u8()? {
+        0 => {
+            let mut lists = Vec::new();
+            for _ in 0..2 {
+                let n = c.u32()? as usize;
+                if n > b.len() / 4 {
+                    return Err(bad("HyperLogLog++ count exceeds payload"));
+                }
+                lists.push((0..n).map(|_| c.u32()).collect::<Result<Vec<u32>, _>>()?);
+            }
+            let buffer = lists.pop().expect("two lists");
+            if buffer.windows(2).any(|w| w[0] >= w[1]) {
+                return Err(bad("HyperLogLog++ buffer not strictly increasing"));
+            }
+            HllppRepr::Sparse {
+                data: lists.pop().expect("two lists"),
+                buffer: buffer.into_iter().collect(),
+            }
+        }
+        1 => HllppRepr::Normal(c.take(1usize << p)?.to_vec()),
+        r => return Err(bad(format!("unknown HyperLogLog++ representation {r}"))),
+    };
+    c.finish()?;
+    HyperLogLogPlusPlus::from_parts(p, sp, repr)
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

@@ -80,7 +80,7 @@ enum Command {
         /// Keep a trailing /1 or /2 as part of the read identifier.
         #[arg(long)]
         keep_mate_suffix: bool,
-        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], exact[:capacity]; repeat the flag.
+        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], hllpp[:p[,sp]], exact[:capacity]; repeat the flag.
         /// Default: ell and exact (fmh for sourmash-dna).
         #[arg(long = "sketch")]
         sketches: Vec<String>,
