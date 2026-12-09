@@ -1,0 +1,30 @@
+# Implementation status
+
+The complete specification is the 1.0 scope (ADR-0001). This file lists what
+exists in the current release. The machine-readable matrix with evidence is
+[`requirements.yaml`](requirements.yaml).
+
+| Area | 0.1 | Planned |
+|---|---|---|
+| Hash registry | XXH3-64/128, sourmash MurmurHash3, SHA-256, HMAC-SHA-256 | — |
+| ExaLogLog | complete (dense, sparse, ML, martingale, merge, reduce) | 128-bit hash analysis, aligned block type 0.4 |
+| HyperLogLog | complete (dense, improved raw, ML, merge, reduce) | HyperLogLog++ 0.2 |
+| Exact small set | complete | exact frequency histogram 0.4 |
+| UltraLogLog, Bottom-k, MinHash, Theta, FracMinHash | not implemented | 0.2 |
+| SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
+| Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
+| Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |
+| Input formats | FASTA, FASTQ (plain, gzip, BGZF, zstd, stdin) | SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow, bzip2, xz 0.5 |
+| Profiles | dna-kmer, read-sequence, read-id | remaining section 8.1 profiles 0.5 |
+| CLI | build, stats, inspect, verify, merge, completion | comparison and set algebra 0.2; remaining commands by 0.9 |
+| Python / R / C ABI / DuckDB | not implemented | 0.6 |
+| Catalog, index, cube | not implemented | 0.7 |
+| Remote I/O, distributed, workflow integrations | not implemented | 0.8 |
+| Reports, UI, benchmarks, packaging | not implemented | 0.9 |
+
+## Known limitations of 0.1
+
+- Single-threaded build: about 14 Mbp/s for canonical 31-mers (100 Mbp in 7 s on one core of the development machine).
+- One profile per file; build one file per k.
+- zstd input must be a single frame.
+- Performance thresholds have not yet been defined against reference tools (section 32).

@@ -1,0 +1,110 @@
+# SQSK requirements matrix (specification section 38).
+# Status values: pending | implementing | implemented | testing | verified | blocked | failed
+# "verified" requires evidence: the named tests pass in CI and, where stated,
+# parity with an external reference implementation.
+
+- id: SQSK-HASH-001
+  description: Versioned hash registry (XXH3-64/128, sourmash MurmurHash3, SHA-256, HMAC-SHA-256)
+  implementation: [crates/sqsk-hash/src/lib.rs, crates/sqsk-hash/src/murmur3.rs]
+  tests: [crates/sqsk-hash/tests/parity.rs, crates/sqsk-hash/tests/properties.rs]
+  verification: {status: verified, evidence: ["parity with mmh3 5.3.2, xxhash 4.1.0, sourmash 4.9.4, Python hashlib/hmac (tests/reference-parity/hash/vectors.json)"]}
+- id: SQSK-HASH-002
+  description: Domain-separated element hashing
+  implementation: [crates/sqsk-hash/src/lib.rs]
+  tests: [crates/sqsk-hash/tests/properties.rs]
+  verification: {status: verified, evidence: ["property tests domain_separation, ambiguous_domain_boundaries_do_not_collide, oneshot_equals_streaming"]}
+- id: SQSK-HASH-003
+  description: 64-bit collision risk quantification
+  implementation: [crates/sqsk-hash/src/lib.rs]
+  tests: [crates/sqsk-hash/tests/properties.rs]
+  verification: {status: verified, evidence: ["collision_math"]}
+
+- id: SQSK-ALG-ELL-001
+  description: ExaLogLog insertion, dense packed and sparse token representations
+  implementation: [crates/sqsk-exaloglog/src/lib.rs]
+  tests: [crates/sqsk-exaloglog/tests/reference_parity.rs, crates/sqsk-exaloglog/tests/exaloglog.rs]
+  verification: {status: verified, evidence: ["48 register states byte-identical to the paper's reference implementation (commit d55cc00)", "sparse_and_dense_agree", "token_roundtrip_preserves_insertion"]}
+- id: SQSK-ALG-ELL-002
+  description: ExaLogLog maximum-likelihood estimation with bias correction
+  implementation: [crates/sqsk-exaloglog/src/estimate.rs]
+  tests: [crates/sqsk-exaloglog/tests/reference_parity.rs, crates/sqsk-exaloglog/tests/exaloglog.rs]
+  verification: {status: verified, evidence: ["estimates within 1e-9 relative of reference", "statistical_accuracy_ml_asymptotic", "statistical_accuracy_ml_small_n"]}
+- id: SQSK-ALG-ELL-003
+  description: ExaLogLog merge and precision/d reduction
+  implementation: [crates/sqsk-exaloglog/src/lib.rs]
+  tests: [crates/sqsk-exaloglog/tests/reference_parity.rs, crates/sqsk-exaloglog/tests/exaloglog.rs]
+  verification: {status: verified, evidence: ["4 downsize and merge states byte-identical to reference", "merge_laws property test", "reduction_equals_direct_sketching"]}
+- id: SQSK-ALG-ELL-004
+  description: ExaLogLog martingale estimator
+  implementation: [crates/sqsk-exaloglog/src/martingale.rs]
+  tests: [crates/sqsk-exaloglog/tests/exaloglog.rs]
+  verification: {status: testing, evidence: ["martingale_accuracy_and_consistency (statistical only; no reference parity yet)"]}
+- id: SQSK-ALG-ELL-005
+  description: ExaLogLog theoretical error metadata (MVP, RSE)
+  implementation: [crates/sqsk-exaloglog/src/estimate.rs]
+  tests: [crates/sqsk-exaloglog/tests/exaloglog.rs]
+  verification: {status: verified, evidence: ["published_mvp_values (3.67, 3.78, 3.90)"]}
+- id: SQSK-ALG-HLL-001
+  description: HyperLogLog insertion, merge, reduction, improved raw and ML estimators
+  implementation: [crates/sqsk-hyperloglog/src/lib.rs]
+  tests: [crates/sqsk-hyperloglog/tests/hyperloglog.rs]
+  verification: {status: verified, evidence: ["35 states byte-identical to hash4j 0.20.0", "ML estimates within 1e-7 of hash4j", "3 downsize states identical", "statistical_accuracy"]}
+- id: SQSK-ALG-EXACT-001
+  description: Exact small set of element hashes
+  implementation: [crates/sqsk-exact/src/lib.rs]
+  tests: [crates/sqsk-exact/src/lib.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["merge_equals_union", "build_roundtrip_and_exact_truth (equals brute-force distinct k-mers)"]}
+- {id: SQSK-ALG-HLLPP-001, description: HyperLogLog++ (sparse, bias correction), verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-ULL-001, description: UltraLogLog, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-SS1-001, description: SetSketch1 with joint ML estimation, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-SS2-001, description: SetSketch2 with joint ML estimation, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-THETA-001, description: Theta sketch with set operations, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-BOTTOMK-001, description: Bottom-k, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-MINHASH-001, description: MinHash, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-FMH-001, description: FracMinHash with sourmash interoperability, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-CMS-001, description: Count-Min sketch, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-SFS-001, description: Sampled frequency spectrum, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-SPACESAVING-001, description: SpaceSaving, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-PMH-001, description: ProbMinHash, verification: {status: pending, evidence: []}}
+
+- id: SQSK-FMT-001
+  description: Container with 32-byte header, canonical JSON metadata, 40-byte directory, CRC32C, SHA-256 footer
+  implementation: [crates/sqsk-format/src/lib.rs, crates/sqsk-format/src/canonical_json.rs]
+  tests: [crates/sqsk-format/tests/container.rs, crates/sqsk-format/src/canonical_json.rs]
+  verification: {status: verified, evidence: ["roundtrip_all_codecs_and_determinism", "every_single_byte_corruption_is_detected", "es_numbers_rfc8785_appendix", "duplicates_rejected_and_u64_lossless"]}
+- id: SQSK-FMT-002
+  description: Random access, limits, required/optional block semantics, decompression-bomb protection
+  implementation: [crates/sqsk-format/src/lib.rs, crates/sqsk-format/src/codec.rs]
+  tests: [crates/sqsk-format/tests/container.rs]
+  verification: {status: verified, evidence: ["random_access_reads_only_requested_block", "limits_and_required_semantics", "garbage_never_panics"]}
+- id: SQSK-FMT-003
+  description: Payload schemas for ExaLogLog, HyperLogLog and exact small sets
+  implementation: [crates/sqsk-core/src/payload.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["build_roundtrip_and_exact_truth", "payload_decoders_reject_garbage"]}
+- {id: SQSK-FMT-004, description: JSON Schema for metadata, verification: {status: pending, evidence: []}}
+- {id: SQSK-FMT-005, description: Golden binary fixtures and coverage-guided fuzzing, verification: {status: pending, evidence: []}}
+
+- id: SQSK-BIO-001
+  description: Strict streaming FASTA/FASTQ parsing with gzip, concatenated gzip/BGZF and zstd
+  implementation: [crates/sqsk-fastx/src/lib.rs, crates/sqsk-io/src/lib.rs]
+  tests: [crates/sqsk-fastx/tests/parse.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["fastq_errors_are_reported", "gzip_input_and_source_digest"]}
+- id: SQSK-BIO-002
+  description: Profiles dna-kmer, read-sequence, read-id with complete descriptors
+  implementation: [crates/sqsk-profile/src/lib.rs]
+  tests: [crates/sqsk-profile/tests/profiles.rs]
+  verification: {status: verified, evidence: ["canonical_is_strand_invariant", "filtered_plus_emitted_equals_windows", "descriptors_complete_and_domains_distinct"]}
+- {id: SQSK-BIO-003, description: "Remaining formats (SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
+- {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
+
+- id: SQSK-CLI-001
+  description: CLI build, stats, inspect, verify, merge, completion with stable exit codes and atomic output
+  implementation: [crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-cli/tests/cli.rs]
+  verification: {status: verified, evidence: ["build_stats_inspect_verify_merge", "errors_and_profiles"]}
+- {id: SQSK-CLI-002, description: Remaining CLI commands of section 23, verification: {status: pending, evidence: []}}
+- {id: SQSK-API-001, description: Python, R and C ABI bindings; DuckDB, verification: {status: pending, evidence: []}}
+- {id: SQSK-INT-001, description: "Integrations (samtools, SeqKit, sourmash, Kraken, preseq, MultiQC, Nextflow, Snakemake, GA4GH)", verification: {status: pending, evidence: []}}
+- {id: SQSK-INF-001, description: Catalog, similarity index, hierarchical cube, distributed merge, remote I/O, reports, verification: {status: pending, evidence: []}}
+- {id: SQSK-PROV-001, description: Provenance DAG (section 20), verification: {status: implementing, evidence: ["merge records parent container digests"]}}

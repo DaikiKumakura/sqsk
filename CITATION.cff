@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use SQSK, please cite it as below."
+title: "SQSK: Sequence Sketch"
+type: software
+authors:
+  - family-names: Kumakura
+    given-names: Daiki
+license: "MIT OR Apache-2.0"
+repository-code: "https://github.com/DaikiKumakura/sqsk"
+version: 0.1.0
+references:
+  - type: article
+    title: "ExaLogLog: Space-Efficient and Practical Approximate Distinct Counting up to the Exa-Scale"
+    authors:
+      - family-names: Ertl
+        given-names: Otmar
+    year: 2025
+    conference:
+      name: "EDBT 2025"
+    identifiers:
+      - type: other
+        value: "arXiv:2402.13726"
+  - type: article
+    title: "New cardinality estimation algorithms for HyperLogLog sketches"
+    authors:
+      - family-names: Ertl
+        given-names: Otmar
+    year: 2017
+    identifiers:
+      - type: other
+        value: "arXiv:1702.01284"

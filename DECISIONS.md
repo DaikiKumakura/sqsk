@@ -47,3 +47,10 @@ Each ADR records a consequential decision, its rationale and status.
 - Estimators: Ertl's improved raw estimator (eq. 32, "hyperloglog-improved-raw") and the ML estimate with first-order bias correction ("hyperloglog-ml-bias-corrected", the default), solved with the ExaLogLog likelihood solver because HLL equals ELL(t=0, d=0) up to hash-bit order.
 - Parity with hash4j 0.20.0 (2026-12-09): 35 register states byte-identical, ML estimates within 1e-7 relative (differences of order 1e-8 stem from solver stopping rules), 3 downsize states byte-identical. hash4j's CORRECTED_RAW is a different estimator and is not compared.
 - HLL++ (sparse representation and Google bias correction) is scheduled for 0.2 (ADR-0001).
+
+## ADR-0011 — 0.1 container format extensions and determinism
+- Status: accepted.
+- CRC32C of the metadata and of the directory are stored directly after each structure, so range-request readers can verify what they read (senate review, 2026-12-09).
+- The producer writes no timestamps, absolute paths or user names by default, so identical inputs and options give byte-identical `.sqsk` files.
+- Block compression uses pure-Rust codecs (ruzstd, miniz_oxide). Identity is defined on uncompressed payloads.
+- Inputs compressed with bzip2 or xz are detected and rejected with an explicit error until a pure-Rust decoder is integrated (planned 0.5).
