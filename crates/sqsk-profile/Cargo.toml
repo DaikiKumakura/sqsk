@@ -1,0 +1,19 @@
+[package]
+name = "sqsk-profile"
+description = "Biological semantic profiles: element definitions and canonical encodings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json = "1"
+sqsk-fastx = { path = "../sqsk-fastx" }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

@@ -508,6 +508,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqsk-fastx"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "sqsk-format"
 version = "0.0.1"
 dependencies = [
@@ -540,6 +547,24 @@ dependencies = [
  "sqsk-exaloglog",
  "sqsk-hash",
  "sqsk-types",
+]
+
+[[package]]
+name = "sqsk-io"
+version = "0.0.1"
+dependencies = [
+ "flate2",
+ "ruzstd",
+ "sqsk-hash",
+]
+
+[[package]]
+name = "sqsk-profile"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-fastx",
 ]
 
 [[package]]

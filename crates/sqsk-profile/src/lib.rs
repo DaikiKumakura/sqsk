@@ -1,0 +1,309 @@
+//! Biological semantic profiles (specification section 8).
+//!
+//! A profile defines the identity of the set being summarised: which
+//! elements a record contributes, how they are canonically encoded, and the
+//! hash domain. Two sketches are comparable only if their profile
+//! descriptors (and therefore hash domains) are identical.
+
+#![forbid(unsafe_code)]
+
+use serde_json::{Value, json};
+use sqsk_fastx::Record;
+use std::fmt;
+
+/// Error from element extraction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileError(pub String);
+
+impl fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+/// Policy for `U`/`u` in nucleotide input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UPolicy {
+    /// Convert U to T (RNA read as DNA).
+    ToT,
+    /// Treat U as an invalid DNA base.
+    Reject,
+}
+
+impl UPolicy {
+    fn name(self) -> &'static str {
+        match self {
+            Self::ToT => "convert-to-T",
+            Self::Reject => "reject",
+        }
+    }
+}
+
+/// Supported profiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Profile {
+    /// Canonical (or forward-strand) DNA k-mers; k-mers containing any base
+    /// other than A, C, G, T (after the U policy) are skipped and counted.
+    DnaKmer {
+        /// k-mer length, 1..=1024.
+        k: usize,
+        /// Canonicalise as min(kmer, reverse complement).
+        canonical: bool,
+        /// U handling.
+        u_policy: UPolicy,
+    },
+    /// The complete normalised read sequence (uppercase IUPAC).
+    ReadSequence {
+        /// U handling.
+        u_policy: UPolicy,
+    },
+    /// Read identifier: first header token, optional `/1` `/2` mate suffix
+    /// split off into the mate field, within a namespace.
+    ReadId {
+        /// Namespace (e.g. accession or library). Identity is only
+        /// comparable within identical namespaces.
+        namespace: String,
+        /// Interpret a trailing `/1` or `/2` as mate number.
+        split_mate_suffix: bool,
+    },
+}
+
+/// Counters accumulated during extraction.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtractionStats {
+    /// Records processed.
+    pub records: u64,
+    /// Sequence bases processed.
+    pub bases: u64,
+    /// Elements emitted (with multiplicity).
+    pub elements: u64,
+    /// Candidate elements filtered by the profile rules.
+    pub filtered: u64,
+}
+
+impl Profile {
+    /// Validate parameters.
+    pub fn validate(&self) -> Result<(), ProfileError> {
+        if let Self::DnaKmer { k, .. } = self
+            && !(1..=1024).contains(k)
+        {
+            return Err(ProfileError(format!("k = {k} outside 1..=1024")));
+        }
+        Ok(())
+    }
+
+    /// Stable profile identifier.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::DnaKmer { .. } => "dna-kmer",
+            Self::ReadSequence { .. } => "read-sequence",
+            Self::ReadId { .. } => "read-id",
+        }
+    }
+
+    /// Profile version; bumped whenever element identity could change.
+    pub fn version(&self) -> u32 {
+        1
+    }
+
+    /// Hash domain string: equal exactly when encodings are comparable.
+    pub fn hash_domain(&self) -> String {
+        match self {
+            Self::DnaKmer { k, canonical, u_policy } => {
+                format!("sqsk/dna-kmer/v1/k={k}/canonical={canonical}/u={}", u_policy.name())
+            }
+            Self::ReadSequence { u_policy } => format!("sqsk/read-sequence/v1/u={}", u_policy.name()),
+            Self::ReadId { namespace, split_mate_suffix } => {
+                format!("sqsk/read-id/v1/mate-suffix={split_mate_suffix}/ns={namespace}")
+            }
+        }
+    }
+
+    /// Full descriptor with every field required by specification section 8.
+    pub fn descriptor(&self) -> Value {
+        let common = |element: &str, encoding: &str, normalization: Value, filtering: &str, strand: &str| {
+            json!({
+                "profile_id": self.id(),
+                "profile_version": self.version(),
+                "input_format_constraints": ["FASTA", "FASTQ"],
+                "element_definition": element,
+                "canonical_encoding": encoding,
+                "normalization_rules": normalization,
+                "reference_requirements": "none",
+                "namespace_requirements": "none",
+                "filtering_rules": filtering,
+                "strand_semantics": strand,
+                "multiplicity_semantics": "set (duplicates collapse); exact element counts are recorded separately",
+                "partition_semantics": "none",
+                "hash_domain": self.hash_domain(),
+                "compatibility_rules": "comparable only with identical profile_id, profile_version, parameters and hash domain",
+            })
+        };
+        match self {
+            Self::DnaKmer { k, canonical, u_policy } => {
+                let mut d = common(
+                    &format!("DNA k-mer of length {k}"),
+                    "ASCII bytes of the uppercase k-mer (A,C,G,T)",
+                    json!({"case": "uppercase", "u_policy": u_policy.name(), "alphabet": "ACGT"}),
+                    "k-mers containing any non-ACGT symbol (IUPAC ambiguity codes, gaps, other) are skipped and counted as filtered",
+                    if *canonical { "canonical: lexicographic minimum of k-mer and reverse complement" } else { "forward strand only" },
+                );
+                d["parameters"] = json!({"k": k, "canonical": canonical});
+                d
+            }
+            Self::ReadSequence { u_policy } => common(
+                "complete read sequence",
+                "ASCII bytes of the uppercase sequence",
+                json!({"case": "uppercase", "u_policy": u_policy.name(), "alphabet": "IUPAC nucleotide codes"}),
+                "records with symbols outside the IUPAC nucleotide alphabet are rejected with an error",
+                "as sequenced (no reverse complementing)",
+            ),
+            Self::ReadId { namespace, split_mate_suffix } => {
+                let mut d = common(
+                    "namespaced read identifier with mate number",
+                    "namespace bytes, 0x00, identifier bytes, 0x00, mate digit ('0' unknown, '1', '2')",
+                    json!({"identifier": "first whitespace-delimited header token", "mate_suffix": if *split_mate_suffix { "trailing /1 or /2 split into mate field" } else { "kept as part of identifier" }}),
+                    "none",
+                    "not applicable",
+                );
+                d["namespace_requirements"] = json!("identity is comparable only within the same namespace");
+                d["parameters"] = json!({"namespace": namespace, "split_mate_suffix": split_mate_suffix});
+                d
+            }
+        }
+    }
+
+    /// Feed the canonical encodings of all elements of `rec` to `emit`.
+    pub fn extract(
+        &self,
+        rec: &Record,
+        stats: &mut ExtractionStats,
+        buf: &mut Vec<u8>,
+        emit: &mut dyn FnMut(&[u8]),
+    ) -> Result<(), ProfileError> {
+        stats.records += 1;
+        stats.bases += rec.seq.len() as u64;
+        match self {
+            Self::DnaKmer { k, canonical, u_policy } => extract_kmers(&rec.seq, *k, *canonical, *u_policy, stats, buf, emit),
+            Self::ReadSequence { u_policy } => {
+                buf.clear();
+                for &b in &rec.seq {
+                    let u = b.to_ascii_uppercase();
+                    let u = if u == b'U' && *u_policy == UPolicy::ToT { b'T' } else { u };
+                    if !is_iupac_nucleotide(u) || (u == b'U' && *u_policy == UPolicy::Reject) {
+                        return Err(ProfileError(format!(
+                            "record {:?}: symbol {:?} outside the IUPAC nucleotide alphabet",
+                            String::from_utf8_lossy(rec.id()),
+                            b as char
+                        )));
+                    }
+                    buf.push(u);
+                }
+                stats.elements += 1;
+                emit(buf);
+                Ok(())
+            }
+            Self::ReadId { namespace, split_mate_suffix } => {
+                let mut id = rec.id();
+                let mut mate = b'0';
+                if *split_mate_suffix && id.len() > 2 && id[id.len() - 2] == b'/' && matches!(id[id.len() - 1], b'1' | b'2') {
+                    mate = id[id.len() - 1];
+                    id = &id[..id.len() - 2];
+                }
+                buf.clear();
+                buf.extend_from_slice(namespace.as_bytes());
+                buf.push(0);
+                buf.extend_from_slice(id);
+                buf.push(0);
+                buf.push(mate);
+                stats.elements += 1;
+                emit(buf);
+                Ok(())
+            }
+        }
+    }
+}
+
+fn is_iupac_nucleotide(b: u8) -> bool {
+    matches!(b, b'A' | b'C' | b'G' | b'T' | b'U' | b'R' | b'Y' | b'S' | b'W' | b'K' | b'M' | b'B' | b'D' | b'H' | b'V' | b'N')
+}
+
+#[inline]
+fn complement(b: u8) -> u8 {
+    match b {
+        b'A' => b'T',
+        b'C' => b'G',
+        b'G' => b'C',
+        _ => b'A',
+    }
+}
+
+fn extract_kmers(
+    seq: &[u8],
+    k: usize,
+    canonical: bool,
+    u_policy: UPolicy,
+    stats: &mut ExtractionStats,
+    buf: &mut Vec<u8>,
+    emit: &mut dyn FnMut(&[u8]),
+) -> Result<(), ProfileError> {
+    if seq.len() < k {
+        return Ok(());
+    }
+    // Normalise once; invalid positions become 0.
+    let norm: Vec<u8> = seq
+        .iter()
+        .map(|&b| match b.to_ascii_uppercase() {
+            x @ (b'A' | b'C' | b'G' | b'T') => x,
+            b'U' if u_policy == UPolicy::ToT => b'T',
+            _ => 0,
+        })
+        .collect();
+    let windows = norm.len() - k + 1;
+    let mut run_start = 0usize; // first index after the last invalid symbol
+    let mut rc = vec![0u8; k];
+    for end in 0..norm.len() {
+        if norm[end] == 0 {
+            run_start = end + 1;
+            continue;
+        }
+        if end + 1 < k {
+            continue;
+        }
+        let start = end + 1 - k;
+        if start < run_start {
+            continue;
+        }
+        let fwd = &norm[start..=end];
+        let use_rc = canonical && {
+            for (i, &b) in fwd.iter().enumerate() {
+                rc[k - 1 - i] = complement(b);
+            }
+            rc.as_slice() < fwd
+        };
+        buf.clear();
+        buf.extend_from_slice(if use_rc { &rc } else { fwd });
+        stats.elements += 1;
+        emit(buf);
+    }
+    let emitted_here = {
+        // windows that were valid = windows - filtered; compute filtered directly
+        let mut valid = 0u64;
+        let mut run = 0usize;
+        for &b in &norm {
+            if b == 0 {
+                run = 0;
+            } else {
+                run += 1;
+                if run >= k {
+                    valid += 1;
+                }
+            }
+        }
+        valid
+    };
+    stats.filtered += windows as u64 - emitted_here;
+    Ok(())
+}
