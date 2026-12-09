@@ -660,6 +660,7 @@ dependencies = [
  "sqsk-hyperloglog",
  "sqsk-io",
  "sqsk-profile",
+ "sqsk-theta",
  "sqsk-types",
  "sqsk-ultraloglog",
 ]
@@ -750,6 +751,16 @@ dependencies = [
  "proptest",
  "serde_json",
  "sqsk-fastx",
+]
+
+[[package]]
+name = "sqsk-theta"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-hash",
+ "sqsk-types",
 ]
 
 [[package]]

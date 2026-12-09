@@ -104,6 +104,7 @@ description: algorithm, wire version, parameters, profile index, hash
 - **HyperLogLog (0x0103):** `u16 wire=1 | u8 p | 6-bit packed registers`, laid out as above.
 - **UltraLogLog (0x0104):** `u16 wire=1 | u8 p | 2^p one-byte registers` (hash4j state layout).
 - **FracMinHash (0x0202):** `u16 wire=1 | u8 flags (bit 0 abundance) | u64 scaled | u64 count | count × u64 hashes, strictly increasing, each ≤ max_hash(scaled) | [count × u64 abundances ≥ 1]`.
+- **Theta (0x0205):** `u16 wire=1 | u8 lg_k | u64 theta | u64 count | count × u64 63-bit values, strictly increasing, in 1..theta`.
 - **Exact small set (0x0002):** `u16 wire=1 | u8 flags (bit 0 overflowed) | u32 capacity | u64 count | count × u64 hashes`, strictly increasing.
 
 Decoders reject trailing bytes, out-of-range parameters, invalid register

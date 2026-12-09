@@ -19,6 +19,7 @@ use sqsk_fracminhash::FracMinHash;
 use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
+use sqsk_theta::ThetaSketch;
 use sqsk_types::{Cardinality, Estimate, Mergeable};
 use sqsk_ultraloglog::UltraLogLog;
 use std::fmt;
@@ -78,6 +79,8 @@ pub enum AnySketch {
     UltraLogLog(UltraLogLog),
     /// FracMinHash (scaled MinHash).
     FracMinHash(FracMinHash),
+    /// Theta sketch.
+    Theta(ThetaSketch),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -91,6 +94,8 @@ pub enum SketchSpec {
     HyperLogLog(u8),
     /// UltraLogLog with precision `p`.
     UltraLogLog(u8),
+    /// Theta sketch with nominal size `2^lg_k`.
+    Theta(u8),
     /// FracMinHash with scaled factor and abundance tracking.
     FracMinHash {
         /// Scaled factor.
@@ -103,7 +108,7 @@ pub enum SketchSpec {
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -153,6 +158,12 @@ impl SketchSpec {
                     abundance: name == "fmh-abund",
                 })
             }
+            "theta" => {
+                let v = nums(1)?;
+                let lg_k = if v.is_empty() { 12 } else { small(v[0])? };
+                ThetaSketch::new(lg_k)?;
+                Ok(Self::Theta(lg_k))
+            }
             "exact" => {
                 let v = nums(1)?;
                 Ok(Self::ExactSmallSet(if v.is_empty() {
@@ -162,7 +173,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, ull, fmh, fmh-abund, exact)"
+                "unknown sketch {name:?} (available: ell, hll, ull, fmh, fmh-abund, theta, exact)"
             ))),
         }
     }
@@ -172,6 +183,7 @@ impl SketchSpec {
             Self::ExaLogLog(c) => AnySketch::ExaLogLog(ExaLogLog::new(c)),
             Self::HyperLogLog(p) => AnySketch::HyperLogLog(HyperLogLog::new(p).expect("validated")),
             Self::UltraLogLog(p) => AnySketch::UltraLogLog(UltraLogLog::new(p).expect("validated")),
+            Self::Theta(lg_k) => AnySketch::Theta(ThetaSketch::new(lg_k).expect("validated")),
             Self::FracMinHash { scaled, abundance } => {
                 AnySketch::FracMinHash(FracMinHash::new(scaled, abundance).expect("validated"))
             }
@@ -188,6 +200,7 @@ impl AnySketch {
             Self::HyperLogLog(_) => "hyperloglog",
             Self::UltraLogLog(_) => "ultraloglog",
             Self::FracMinHash(_) => "fracminhash",
+            Self::Theta(_) => "theta",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -198,6 +211,7 @@ impl AnySketch {
             Self::HyperLogLog(s) => s.add(h),
             Self::UltraLogLog(s) => s.add(h),
             Self::FracMinHash(s) => s.add(h),
+            Self::Theta(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -209,6 +223,7 @@ impl AnySketch {
             Self::HyperLogLog(s) => s.estimate_cardinality(),
             Self::UltraLogLog(s) => s.estimate_cardinality(),
             Self::FracMinHash(s) => s.estimate_cardinality(),
+            Self::Theta(s) => s.estimate_cardinality(),
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
         }
     }
@@ -234,6 +249,8 @@ impl AnySketch {
                 json!({"scaled": u64_value(s.scaled()), "max_hash": u64_value(s.max_hash()),
                                            "track_abundance": s.track_abundance(), "hash_bits": 64})
             }
+            Self::Theta(s) => json!({"lg_k": s.lg_k(), "nominal_entries": s.k(), "hash_bits": 63,
+                                     "rebuild": "quickselect at 15/16 of 2k (Apache DataSketches)"}),
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -244,6 +261,7 @@ impl AnySketch {
             Self::HyperLogLog(_) => block_type::HYPERLOGLOG,
             Self::UltraLogLog(_) => block_type::ULTRALOGLOG,
             Self::FracMinHash(_) => block_type::FRACMINHASH,
+            Self::Theta(_) => block_type::THETA,
             Self::ExactSmallSet(_) => block_type::EXACT_SMALL_SET,
         }
     }
@@ -254,6 +272,7 @@ impl AnySketch {
             Self::HyperLogLog(s) => payload::encode_hyperloglog(s),
             Self::UltraLogLog(s) => payload::encode_ultraloglog(s),
             Self::FracMinHash(s) => payload::encode_fracminhash(s),
+            Self::Theta(s) => payload::encode_theta(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -265,6 +284,7 @@ impl AnySketch {
             block_type::HYPERLOGLOG => Self::HyperLogLog(payload::decode_hyperloglog(b)?),
             block_type::ULTRALOGLOG => Self::UltraLogLog(payload::decode_ultraloglog(b)?),
             block_type::FRACMINHASH => Self::FracMinHash(payload::decode_fracminhash(b)?),
+            block_type::THETA => Self::Theta(payload::decode_theta(b)?),
             block_type::EXACT_SMALL_SET => Self::ExactSmallSet(payload::decode_exact_set(b)?),
             _ => return Ok(None),
         }))
@@ -276,6 +296,7 @@ impl AnySketch {
             (Self::HyperLogLog(a), Self::HyperLogLog(b)) => a.merge(b)?,
             (Self::UltraLogLog(a), Self::UltraLogLog(b)) => a.merge(b)?,
             (Self::FracMinHash(a), Self::FracMinHash(b)) => a.merge(b)?,
+            (Self::Theta(a), Self::Theta(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -541,6 +562,21 @@ impl SketchSet {
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": x.containment_in(y)?,
                            "containment_b_in_a": y.containment_in(x)?})
                 }
+                (AnySketch::Theta(x), AnySketch::Theta(y)) => {
+                    let u = ThetaSketch::union(x.lg_k().min(y.lg_k()), &[x, y])?;
+                    let i = x.intersection(y);
+                    let (ni, nu) = (
+                        i.estimate().value.unwrap_or(0.0),
+                        u.estimate().value.unwrap_or(0.0),
+                    );
+                    let (na, nb) = (
+                        x.estimate().value.unwrap_or(0.0),
+                        y.estimate().value.unwrap_or(0.0),
+                    );
+                    json!({"algorithm": a.algorithm(), "status": "theta-set-operation-estimate",
+                           "union_estimate": nu, "intersection_estimate": ni, "jaccard": ratio(ni, nu),
+                           "containment_a_in_b": ratio(ni, na), "containment_b_in_a": ratio(ni, nb)})
+                }
                 (
                     AnySketch::ExaLogLog(_) | AnySketch::HyperLogLog(_) | AnySketch::UltraLogLog(_),
                     _,
@@ -695,6 +731,7 @@ impl SketchSet {
                     | block_type::HYPERLOGLOG
                     | block_type::ULTRALOGLOG
                     | block_type::FRACMINHASH
+                    | block_type::THETA
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {

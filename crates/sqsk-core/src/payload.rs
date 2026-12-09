@@ -5,6 +5,7 @@ use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_theta::ThetaSketch;
 use sqsk_types::SketchError;
 use sqsk_ultraloglog::UltraLogLog;
 
@@ -194,6 +195,33 @@ pub fn decode_fracminhash(b: &[u8]) -> Result<FracMinHash, SketchError> {
     };
     c.finish()?;
     FracMinHash::from_parts(scaled, &hashes, ab.as_deref())
+}
+
+/// Theta: `u16 wire | u8 lg_k | u64 theta | u64 n | n x u64 values (strictly increasing, 1..theta)`.
+pub fn encode_theta(s: &ThetaSketch) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(s.lg_k());
+    out.extend_from_slice(&s.theta().to_le_bytes());
+    out.extend_from_slice(&(s.num_retained() as u64).to_le_bytes());
+    for v in s.entries() {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+/// Decode [`encode_theta`].
+pub fn decode_theta(b: &[u8]) -> Result<ThetaSketch, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let lg_k = c.u8()?;
+    let theta = c.u64()?;
+    let n = c.u64()?;
+    if n > (b.len() as u64) / 8 {
+        return Err(bad("Theta count exceeds payload"));
+    }
+    let v: Vec<u64> = (0..n).map(|_| c.u64()).collect::<Result<_, _>>()?;
+    c.finish()?;
+    ThetaSketch::from_parts(lg_k, theta, &v)
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

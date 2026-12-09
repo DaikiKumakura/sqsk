@@ -62,7 +62,11 @@
   verification: {status: verified, evidence: ["42 states byte-identical to hash4j 0.20.0", "FGRA estimates within 1e-12 and ML within 1e-7 of hash4j", "4 downsize states identical", "statistical_accuracy (bias, RMSE vs theory)"]}
 - {id: SQSK-ALG-SS1-001, description: SetSketch1 with joint ML estimation, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-SS2-001, description: SetSketch2 with joint ML estimation, verification: {status: pending, evidence: []}}
-- {id: SQSK-ALG-THETA-001, description: Theta sketch with set operations, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-THETA-001
+  description: Theta sketch (QuickSelect KMV) with union, intersection and A-not-B
+  implementation: [crates/sqsk-theta/src/lib.rs]
+  tests: [crates/sqsk-theta/tests/theta.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["datasketches_parity: theta, retained values and estimates identical to Apache DataSketches 5.2.0 for 28 sketches and 16 set operations (union, intersection, a_not_b)", "statistical_accuracy (bias, RMSE band, 95% coverage)"]}
 - {id: SQSK-ALG-BOTTOMK-001, description: Bottom-k, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-MINHASH-001, description: MinHash, verification: {status: pending, evidence: []}}
 - id: SQSK-ALG-FMH-001

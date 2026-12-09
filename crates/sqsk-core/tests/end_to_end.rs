@@ -64,6 +64,7 @@ fn cfg() -> BuildConfig {
             SketchSpec::parse("ell").unwrap(),
             SketchSpec::parse("hll:12").unwrap(),
             SketchSpec::parse("ull:12").unwrap(),
+            SketchSpec::parse("theta:10").unwrap(),
             SketchSpec::parse("exact:1000000").unwrap(),
         ],
         hash: sqsk_hash::HashAlgorithm::Xxh3_64,
@@ -81,10 +82,10 @@ fn build_roundtrip_and_exact_truth() {
     assert_eq!(set.stats().records, 50);
     assert_eq!(set.stats().elements, 50 * 980);
     // exact small set equals brute force (no 64-bit collisions expected at this size)
-    let exact = set.sketches()[3].estimate();
+    let exact = set.sketches()[4].estimate();
     assert_eq!(exact.value, Some(truth));
-    // ELL, HLL and ULL within 5 standard errors
-    for s in &set.sketches()[..3] {
+    // ELL, HLL, ULL and Theta within 5 standard errors
+    for s in &set.sketches()[..4] {
         let e = s.estimate();
         let se = e.uncertainty.unwrap().standard_error;
         assert!(
@@ -144,7 +145,22 @@ fn merge_of_parts_equals_whole() {
     let sw = SketchSet::build(&cfg(), &write_tmp("pw.fa", whole.as_bytes())).unwrap();
     let mut m = sa.clone();
     m.merge(&sb).unwrap();
-    assert_eq!(m.sketches(), sw.sketches());
+    // Register and sample sketches merge losslessly. A Theta union keeps at
+    // most k values, while direct sketching may keep up to 15/16 * 2k, so
+    // Theta agrees in estimate, not bit for bit.
+    for (x, y) in m.sketches().iter().zip(sw.sketches()) {
+        if let (AnySketch::Theta(tx), AnySketch::Theta(ty)) = (x, y) {
+            let (ex, ey) = (tx.estimate(), ty.estimate());
+            let se = ey.uncertainty.unwrap().standard_error;
+            assert!((ex.value.unwrap() - ey.value.unwrap()).abs() < 5.0 * se);
+            assert!(
+                tx.entries()
+                    .all(|v| ty.entries().any(|w| w == v) || v >= ty.theta())
+            );
+        } else {
+            assert_eq!(x, y);
+        }
+    }
     assert_eq!(m.stats(), sw.stats());
     let bytes = m.to_bytes(Codec::Zstd).unwrap();
     assert_eq!(SketchSet::from_bytes(&bytes).unwrap().sources().len(), 2);

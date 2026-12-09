@@ -27,6 +27,9 @@ without reopening the source data.
 - **FracMinHash** with sourmash interoperability: the `sourmash-dna` profile gives
   hash values identical to sourmash, and `export-sourmash` writes signature JSON
   that sourmash reads.
+- **Theta sketch** with union, intersection and A-not-B, identical to Apache
+  DataSketches (`--sketch theta[:lg_k]`). A Theta merge is a union estimate,
+  not bit-identical to sketching the combined input.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,

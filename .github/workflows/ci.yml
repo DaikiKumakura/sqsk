@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install mmh3==5.3.2 xxhash==4.1.0 sourmash==4.9.4
+      - run: pip install mmh3==5.3.2 xxhash==4.1.0 sourmash==4.9.4 datasketches==5.2.0
       - name: Regenerate Java-based fixtures and compare
         run: |
           bash scripts/reference/gen_exaloglog_vectors.sh
@@ -49,5 +49,6 @@ jobs:
         run: |
           python scripts/reference/gen_hash_vectors.py > tests/reference-parity/hash/vectors.json
           python scripts/reference/gen_sourmash_vectors.py
-          git diff --exit-code tests/reference-parity/sourmash
+          python scripts/reference/gen_theta_vectors.py
+          git diff --exit-code tests/reference-parity/sourmash tests/reference-parity/theta
           git diff --exit-code -I '"python":' -I '"xxhash":' tests/reference-parity/hash

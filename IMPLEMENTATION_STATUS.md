@@ -12,7 +12,8 @@ exists in the current release. The machine-readable matrix with evidence is
 | Exact small set | complete | exact frequency histogram 0.4 |
 | UltraLogLog | complete (ML, optimal FGRA, merge, downsize; hash4j parity) | — |
 | FracMinHash (DNA) + sourmash JSON export | complete (sourmash 4.9.4 parity) | protein/Dayhoff/HP, import, manifests, ZIP |
-| Bottom-k, MinHash, Theta, HyperLogLog++ | not implemented | 0.2 |
+| Theta | complete (union, intersection, A-not-B; DataSketches parity) | DataSketches binary format interop |
+| Bottom-k, MinHash, HyperLogLog++ | not implemented | 0.2 |
 | SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
 | Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |
