@@ -1,0 +1,16 @@
+/target/
+**/*.rs.bk
+*.pdb
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+*.so
+*.pyd
+/dist/
+/wheels/
+.env
+# local-only working records (not published)
+/MEMO.md
+/docs/progress.md
+/docs/session-log.md

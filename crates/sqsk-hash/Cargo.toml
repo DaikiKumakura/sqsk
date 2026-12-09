@@ -1,0 +1,21 @@
+[package]
+name = "sqsk-hash"
+description = "Versioned hash registry for SQSK: XXH3, sourmash-compatible MurmurHash3, SHA-256, HMAC-SHA-256"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+sha2 = "0.10"
+hmac = "0.12"
+
+[dev-dependencies]
+serde_json = "1"
+proptest = "1"
+
+[lints]
+workspace = true
