@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-12-09
 First release. The scope is listed in IMPLEMENTATION_STATUS.md.
 - Hash registry; ExaLogLog; HyperLogLog; exact small sets.
 - `.sqsk` container format 0.1.
