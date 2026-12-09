@@ -29,7 +29,8 @@ Each ADR records a consequential decision, its rationale and status.
 - Status: accepted. Rust 1.100.1 is pinned; MSRV is equal to the pinned toolchain until an MSRV CI job exists. Local development uses the x86_64-pc-windows-gnu host inside a conda environment; Windows release artefacts are built with MSVC in CI. `unsafe_code` is denied workspace-wide except in the C ABI crate.
 
 ## ADR-0007 — Canonical k-mers for sourmash compatibility
-- Status: accepted. The native profile canonicalises by lexicographic minimum of k-mer and reverse complement (section 8.3). The sourmash-compatible profile follows sourmash exactly: hash both orientations and keep the minimum hash.
+- Status: accepted; amended 2026-12-09. The native profile canonicalises by lexicographic minimum of k-mer and reverse complement (section 8.3). The sourmash-compatible profile `sourmash-dna` follows sourmash exactly. sourmash also hashes the lexicographic minimum of k-mer and reverse complement; this was checked against sourmash 4.9.4 (`hash_murmur(min(kmer, rc))` equals the `add_sequence` hash). It then applies MurmurHash3 h1 with seed 42 and no domain prefix, and skips k-mers with non-ACGT symbols (including U), as `add_sequence(force=True)` does.
+- Correction: the original text said "hash both orientations and keep the minimum hash". That is not what sourmash does, and the parity test exposed the error.
 
 ## ADR-0008 — ExaLogLog implemented from the paper; reference code used only as a black box
 - Status: accepted.

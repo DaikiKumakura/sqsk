@@ -258,3 +258,102 @@ fn tiny_sparse_payload_with_huge_precision_is_cheap() {
     let _ = s.estimate();
     assert!(t.elapsed() < std::time::Duration::from_secs(1));
 }
+
+#[test]
+fn sourmash_parity() {
+    use sqsk_hash::HashAlgorithm;
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/sourmash/"
+    );
+    let f: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{dir}vectors.json")).unwrap())
+            .unwrap();
+    for (scaled, mh) in f["max_hash"].as_object().unwrap() {
+        let s: u64 = scaled.parse().unwrap();
+        assert_eq!(
+            sqsk_fracminhash::max_hash_for_scaled(s),
+            mh.as_u64().unwrap(),
+            "scaled {s}"
+        );
+    }
+    let input = format!("{dir}input.fa");
+    for c in f["cases"].as_array().unwrap() {
+        let k = c["k"].as_u64().unwrap() as usize;
+        let scaled = c["scaled"].as_u64().unwrap();
+        let abund = c["abundance"].as_bool().unwrap();
+        let spec = format!("{}:{scaled}", if abund { "fmh-abund" } else { "fmh" });
+        let cfg = BuildConfig {
+            profile: Profile::SourmashDna { k },
+            sketches: vec![SketchSpec::parse(&spec).unwrap()],
+            hash: HashAlgorithm::SourmashMurmur64,
+            seed: 42,
+            record_file_name: false,
+        };
+        let set = SketchSet::build(&cfg, &input).unwrap();
+        let AnySketch::FracMinHash(mh) = &set.sketches()[0] else {
+            panic!()
+        };
+        let want: Vec<u64> = c["hashes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            mh.hashes().collect::<Vec<_>>(),
+            want,
+            "hashes k={k} scaled={scaled}"
+        );
+        assert_eq!(mh.max_hash(), c["max_hash"].as_u64().unwrap());
+        if abund {
+            let wa: Vec<u64> = c["abundances"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap())
+                .collect();
+            assert_eq!(
+                mh.hashes_with_abundance()
+                    .map(|(_, a)| a)
+                    .collect::<Vec<_>>(),
+                wa
+            );
+        }
+        assert_eq!(
+            sqsk_core::sourmash::signature_md5(k, mh),
+            c["md5sum"].as_str().unwrap()
+        );
+        let sig = sqsk_core::sourmash::to_signature_json(&set, Some("input")).unwrap();
+        assert_eq!(sig[0]["signatures"][0]["md5sum"], c["md5sum"]);
+        // Round trip through the container.
+        let back = SketchSet::from_bytes(&set.to_bytes(Codec::Zstd).unwrap()).unwrap();
+        assert_eq!(back.sketches(), set.sketches());
+    }
+}
+
+#[test]
+fn sourmash_profile_requires_sourmash_hash_and_compare_works() {
+    let mut c = cfg();
+    c.profile = Profile::SourmashDna { k: 21 };
+    assert!(SketchSet::new(&c).is_err());
+    let a = random_fasta(11, 20, 800);
+    let b = random_fasta(12, 20, 800);
+    let ab = format!("{a}{b}");
+    let sa = SketchSet::build(&cfg(), &write_tmp("ca.fa", a.as_bytes())).unwrap();
+    let sab = SketchSet::build(&cfg(), &write_tmp("cab.fa", ab.as_bytes())).unwrap();
+    let r = sa.compare(&sab).unwrap();
+    let exact = r
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["algorithm"] == "exact-small-set")
+        .unwrap();
+    assert_eq!(exact["containment_a_in_b"], 1.0);
+    let j = exact["jaccard"].as_f64().unwrap();
+    for v in r.as_array().unwrap() {
+        if v["algorithm"] != "exact-small-set" {
+            assert!((v["jaccard"].as_f64().unwrap() - j).abs() < 0.05, "{v}");
+        }
+    }
+}

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod payload;
+pub mod sourmash;
 
 use serde_json::{Value, json};
 use sqsk_exact::ExactSmallSet;
@@ -14,6 +15,7 @@ use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_format::canonical_json::{parse_u64, u64_value};
 use sqsk_format::registry::{BLOCK_FLAG_REQUIRED, Codec, block_type};
 use sqsk_format::{Block, Container, Limits};
+use sqsk_fracminhash::FracMinHash;
 use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
@@ -74,6 +76,8 @@ pub enum AnySketch {
     HyperLogLog(HyperLogLog),
     /// UltraLogLog.
     UltraLogLog(UltraLogLog),
+    /// FracMinHash (scaled MinHash).
+    FracMinHash(FracMinHash),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -87,12 +91,19 @@ pub enum SketchSpec {
     HyperLogLog(u8),
     /// UltraLogLog with precision `p`.
     UltraLogLog(u8),
+    /// FracMinHash with scaled factor and abundance tracking.
+    FracMinHash {
+        /// Scaled factor.
+        scaled: u64,
+        /// Track abundances.
+        abundance: bool,
+    },
     /// Exact small set with capacity.
     ExactSmallSet(u32),
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -133,6 +144,15 @@ impl SketchSpec {
                 UltraLogLog::new(p)?;
                 Ok(Self::UltraLogLog(p))
             }
+            "fmh" | "fracminhash" | "fmh-abund" => {
+                let v = nums(1)?;
+                let scaled = if v.is_empty() { 1000 } else { u64::from(v[0]) };
+                FracMinHash::new(scaled, false)?;
+                Ok(Self::FracMinHash {
+                    scaled,
+                    abundance: name == "fmh-abund",
+                })
+            }
             "exact" => {
                 let v = nums(1)?;
                 Ok(Self::ExactSmallSet(if v.is_empty() {
@@ -142,7 +162,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, ull, exact)"
+                "unknown sketch {name:?} (available: ell, hll, ull, fmh, fmh-abund, exact)"
             ))),
         }
     }
@@ -152,6 +172,9 @@ impl SketchSpec {
             Self::ExaLogLog(c) => AnySketch::ExaLogLog(ExaLogLog::new(c)),
             Self::HyperLogLog(p) => AnySketch::HyperLogLog(HyperLogLog::new(p).expect("validated")),
             Self::UltraLogLog(p) => AnySketch::UltraLogLog(UltraLogLog::new(p).expect("validated")),
+            Self::FracMinHash { scaled, abundance } => {
+                AnySketch::FracMinHash(FracMinHash::new(scaled, abundance).expect("validated"))
+            }
             Self::ExactSmallSet(c) => AnySketch::ExactSmallSet(ExactSmallSet::new(c)),
         }
     }
@@ -164,6 +187,7 @@ impl AnySketch {
             Self::ExaLogLog(_) => "exaloglog",
             Self::HyperLogLog(_) => "hyperloglog",
             Self::UltraLogLog(_) => "ultraloglog",
+            Self::FracMinHash(_) => "fracminhash",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -173,6 +197,7 @@ impl AnySketch {
             Self::ExaLogLog(s) => s.add(h),
             Self::HyperLogLog(s) => s.add(h),
             Self::UltraLogLog(s) => s.add(h),
+            Self::FracMinHash(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -183,6 +208,7 @@ impl AnySketch {
             Self::ExaLogLog(s) => s.estimate_cardinality(),
             Self::HyperLogLog(s) => s.estimate_cardinality(),
             Self::UltraLogLog(s) => s.estimate_cardinality(),
+            Self::FracMinHash(s) => s.estimate_cardinality(),
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
         }
     }
@@ -204,6 +230,10 @@ impl AnySketch {
                 json!({"p": s.p(), "register_width": 8, "register_count": 1u64 << s.p(), "hash_bits": 64,
                        "theoretical_rse": 0.760_862_100_272_518_2 / ((1u64 << s.p()) as f64).sqrt()})
             }
+            Self::FracMinHash(s) => {
+                json!({"scaled": u64_value(s.scaled()), "max_hash": u64_value(s.max_hash()),
+                                           "track_abundance": s.track_abundance(), "hash_bits": 64})
+            }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -213,6 +243,7 @@ impl AnySketch {
             Self::ExaLogLog(_) => block_type::EXALOGLOG_PACKED,
             Self::HyperLogLog(_) => block_type::HYPERLOGLOG,
             Self::UltraLogLog(_) => block_type::ULTRALOGLOG,
+            Self::FracMinHash(_) => block_type::FRACMINHASH,
             Self::ExactSmallSet(_) => block_type::EXACT_SMALL_SET,
         }
     }
@@ -222,6 +253,7 @@ impl AnySketch {
             Self::ExaLogLog(s) => payload::encode_exaloglog(s),
             Self::HyperLogLog(s) => payload::encode_hyperloglog(s),
             Self::UltraLogLog(s) => payload::encode_ultraloglog(s),
+            Self::FracMinHash(s) => payload::encode_fracminhash(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -232,6 +264,7 @@ impl AnySketch {
             block_type::EXALOGLOG_PACKED => Self::ExaLogLog(payload::decode_exaloglog(b)?),
             block_type::HYPERLOGLOG => Self::HyperLogLog(payload::decode_hyperloglog(b)?),
             block_type::ULTRALOGLOG => Self::UltraLogLog(payload::decode_ultraloglog(b)?),
+            block_type::FRACMINHASH => Self::FracMinHash(payload::decode_fracminhash(b)?),
             block_type::EXACT_SMALL_SET => Self::ExactSmallSet(payload::decode_exact_set(b)?),
             _ => return Ok(None),
         }))
@@ -242,6 +275,7 @@ impl AnySketch {
             (Self::ExaLogLog(a), Self::ExaLogLog(b)) => a.merge(b)?,
             (Self::HyperLogLog(a), Self::HyperLogLog(b)) => a.merge(b)?,
             (Self::UltraLogLog(a), Self::UltraLogLog(b)) => a.merge(b)?,
+            (Self::FracMinHash(a), Self::FracMinHash(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -331,6 +365,13 @@ impl SketchSet {
         }
         let hasher = ElementHasher::new(cfg.hash, cfg.seed, &cfg.profile.hash_domain())
             .map_err(|e| Error::Config(e.to_string()))?;
+        if matches!(cfg.profile, Profile::SourmashDna { .. })
+            && cfg.hash != HashAlgorithm::SourmashMurmur64
+        {
+            return Err(Error::Config(
+                "the sourmash-dna profile requires the sourmash_compatible hash".into(),
+            ));
+        }
         Ok(Self {
             profile: cfg.profile.clone(),
             hasher,
@@ -398,6 +439,11 @@ impl SketchSet {
         &self.profile
     }
 
+    /// Element hasher.
+    pub fn hasher(&self) -> &ElementHasher {
+        &self.hasher
+    }
+
     /// Sketches.
     pub fn sketches(&self) -> &[AnySketch] {
         &self.sketches
@@ -417,6 +463,19 @@ impl SketchSet {
     /// Exact statistics are summed (they count records/elements with
     /// multiplicity across inputs); distinct counts come from the sketches.
     pub fn merge(&mut self, other: &Self) -> Result<(), Error> {
+        self.check_comparable(other)?;
+        if self.sketches.len() != other.sketches.len() {
+            return Err(Error::Incompatible("different numbers of sketches".into()));
+        }
+        let mut merged = self.sketches.clone();
+        for (a, b) in merged.iter_mut().zip(&other.sketches) {
+            a.merge(b)?;
+        }
+        self.merge_rest(other, merged);
+        Ok(())
+    }
+
+    fn check_comparable(&self, other: &Self) -> Result<(), Error> {
         if self.profile != other.profile {
             return Err(Error::Incompatible(format!(
                 "profiles differ: {} vs {}",
@@ -429,13 +488,88 @@ impl SketchSet {
         {
             return Err(Error::Incompatible("hash algorithm or seed differs".into()));
         }
-        if self.sketches.len() != other.sketches.len() {
-            return Err(Error::Incompatible("different numbers of sketches".into()));
+        Ok(())
+    }
+
+    /// Pairwise similarity of two sets with the same profile and hash. Each
+    /// sketch of `self` is compared with the first sketch of the same
+    /// algorithm in `other`:
+    /// - exact small sets: exact intersection, Jaccard and containments;
+    /// - FracMinHash: values on the hash samples (downsampled to the larger
+    ///   scaled), which estimate the dataset values;
+    /// - ExaLogLog, HyperLogLog, UltraLogLog: inclusion-exclusion from
+    ///   cardinality estimates of A, B and A ∪ B (high variance when the
+    ///   overlap is small relative to the union).
+    pub fn compare(&self, other: &Self) -> Result<Value, Error> {
+        self.check_comparable(other)?;
+        let ratio = |num: f64, den: f64| {
+            if den > 0.0 {
+                json!(num / den)
+            } else {
+                Value::Null
+            }
+        };
+        let mut out = Vec::new();
+        for a in &self.sketches {
+            let Some(b) = other
+                .sketches
+                .iter()
+                .find(|b| b.algorithm() == a.algorithm())
+            else {
+                continue;
+            };
+            let v = match (a, b) {
+                (AnySketch::ExactSmallSet(x), AnySketch::ExactSmallSet(y)) => {
+                    match x.intersection_size(y) {
+                        None => {
+                            json!({"algorithm": a.algorithm(), "status": "unavailable (capacity exceeded)"})
+                        }
+                        Some(i) => {
+                            let (na, nb) = (x.hashes().count() as f64, y.hashes().count() as f64);
+                            let i = i as f64;
+                            json!({"algorithm": a.algorithm(), "status": "exact", "intersection": i,
+                               "jaccard": ratio(i, na + nb - i), "containment_a_in_b": ratio(i, na),
+                               "containment_b_in_a": ratio(i, nb)})
+                        }
+                    }
+                }
+                (AnySketch::FracMinHash(x), AnySketch::FracMinHash(y)) => {
+                    let scaled = x.scaled().max(y.scaled());
+                    let i = x.intersection_size(y)? as f64;
+                    json!({"algorithm": a.algorithm(), "status": "estimate-from-hash-sample", "scaled": scaled,
+                           "sample_intersection": i, "intersection_estimate": i * scaled as f64,
+                           "jaccard": x.jaccard(y)?, "containment_a_in_b": x.containment_in(y)?,
+                           "containment_b_in_a": y.containment_in(x)?})
+                }
+                (
+                    AnySketch::ExaLogLog(_) | AnySketch::HyperLogLog(_) | AnySketch::UltraLogLog(_),
+                    _,
+                ) => {
+                    let mut u = a.clone();
+                    u.merge(b)?;
+                    match (a.estimate().value, b.estimate().value, u.estimate().value) {
+                        (Some(na), Some(nb), Some(nu)) => {
+                            let i = (na + nb - nu).max(0.0);
+                            json!({"algorithm": a.algorithm(), "status": "inclusion-exclusion-estimate",
+                                   "union_estimate": nu, "intersection_estimate": i, "jaccard": ratio(i, nu),
+                                   "containment_a_in_b": ratio(i, na), "containment_b_in_a": ratio(i, nb)})
+                        }
+                        _ => {
+                            json!({"algorithm": a.algorithm(), "status": "unavailable (estimate not available)"})
+                        }
+                    }
+                }
+                _ => continue,
+            };
+            out.push(v);
         }
-        let mut merged = self.sketches.clone();
-        for (a, b) in merged.iter_mut().zip(&other.sketches) {
-            a.merge(b)?;
+        if out.is_empty() {
+            return Err(Error::Incompatible("no sketch algorithm in common".into()));
         }
+        Ok(Value::Array(out))
+    }
+
+    fn merge_rest(&mut self, other: &Self, merged: Vec<AnySketch>) {
         self.sketches = merged;
         self.stats.records += other.stats.records;
         self.stats.bases += other.stats.bases;
@@ -449,7 +583,6 @@ impl SketchSet {
         self.extensions = json!({});
         self.reference_identifiers = json!([]);
         self.parents.clear();
-        Ok(())
     }
 
     /// Set the direct parents (SHA-256 container digests) of this set.
@@ -561,6 +694,7 @@ impl SketchSet {
                 block_type::EXALOGLOG_PACKED
                     | block_type::HYPERLOGLOG
                     | block_type::ULTRALOGLOG
+                    | block_type::FRACMINHASH
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {
@@ -670,6 +804,9 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
         },
         "read-sequence" => Profile::ReadSequence {
             u_policy: u_policy(d)?,
+        },
+        "sourmash-dna" => Profile::SourmashDna {
+            k: d["parameters"]["k"].as_u64()? as usize,
         },
         "read-id" => Profile::ReadId {
             namespace: d["parameters"]["namespace"].as_str()?.into(),

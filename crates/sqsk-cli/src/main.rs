@@ -35,6 +35,8 @@ enum ProfileName {
     DnaKmer,
     ReadSequence,
     ReadId,
+    /// sourmash-compatible DNA k-mers (seed 42 hash, `--sketch fmh`).
+    SourmashDna,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -78,12 +80,13 @@ enum Command {
         /// Keep a trailing /1 or /2 as part of the read identifier.
         #[arg(long)]
         keep_mate_suffix: bool,
-        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], exact[:capacity]. Repeat or comma-separate is not allowed inside parameters; repeat the flag.
-        #[arg(long = "sketch", default_values_t = vec!["ell".to_string(), "exact".to_string()])]
+        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], exact[:capacity]; repeat the flag.
+        /// Default: ell and exact (fmh for sourmash-dna).
+        #[arg(long = "sketch")]
         sketches: Vec<String>,
-        /// Seed of the element hash.
-        #[arg(long, default_value_t = 0)]
-        seed: u64,
+        /// Seed of the element hash (default 0; 42 for sourmash-dna).
+        #[arg(long)]
+        seed: Option<u64>,
         /// Block codec.
         #[arg(long, value_enum, default_value = "zstd")]
         codec: CodecName,
@@ -133,6 +136,27 @@ enum Command {
         /// Block codec.
         #[arg(long, value_enum, default_value = "zstd")]
         codec: CodecName,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Compare two SQSK files: Jaccard, containment and intersection per sketch (JSON).
+    Compare {
+        /// First SQSK file (A).
+        a: PathBuf,
+        /// Second SQSK file (B).
+        b: PathBuf,
+    },
+    /// Export FracMinHash sketches of a sourmash-dna set as a sourmash signature (JSON).
+    ExportSourmash {
+        /// SQSK file.
+        file: PathBuf,
+        /// Signature name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Output path (`-` for stdout).
+        #[arg(short, long, default_value = "-")]
+        output: PathBuf,
         /// Overwrite an existing output file.
         #[arg(long)]
         force: bool,
@@ -277,15 +301,34 @@ fn run(cli: Cli) -> Result<(), CliError> {
                     namespace,
                     split_mate_suffix: !keep_mate_suffix,
                 },
+                ProfileName::SourmashDna => Profile::SourmashDna { k: kmer },
+            };
+            let sourmash = matches!(profile, Profile::SourmashDna { .. });
+            let sketches = if sketches.is_empty() {
+                if sourmash {
+                    vec!["fmh".to_string()]
+                } else {
+                    vec!["ell".to_string(), "exact".to_string()]
+                }
+            } else {
+                sketches
             };
             let sketches = sketches
                 .iter()
                 .map(|s| SketchSpec::parse(s))
                 .collect::<Result<Vec<_>, _>>()?;
+            let (hash, seed) = if sourmash {
+                (
+                    sqsk_hash::HashAlgorithm::SourmashMurmur64,
+                    seed.unwrap_or(42),
+                )
+            } else {
+                (sqsk_hash::HashAlgorithm::Xxh3_64, seed.unwrap_or(0))
+            };
             let cfg = BuildConfig {
                 profile,
                 sketches,
-                hash: sqsk_hash::HashAlgorithm::Xxh3_64,
+                hash,
                 seed,
                 record_file_name,
             };
@@ -487,6 +530,37 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 files.len(),
                 output.display()
             );
+            Ok(())
+        }
+        Command::Compare { a, b } => {
+            let load = |f: &PathBuf| -> Result<SketchSet, CliError> {
+                SketchSet::from_bytes(&read_file(f)?).map_err(|e| {
+                    let mut c = CliError::from(e);
+                    c.message = format!("{}: {}", f.display(), c.message);
+                    c
+                })
+            };
+            let r = load(&a)?.compare(&load(&b)?)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&r).expect("serializable")
+            );
+            Ok(())
+        }
+        Command::ExportSourmash {
+            file,
+            name,
+            output,
+            force,
+        } => {
+            let set = SketchSet::from_bytes(&read_file(&file)?)?;
+            let sig = sqsk_core::sourmash::to_signature_json(&set, name.as_deref())?;
+            let text = serde_json::to_string(&sig).expect("serializable");
+            if output.as_os_str() == "-" {
+                println!("{text}");
+            } else {
+                write_atomic(&output, text.as_bytes(), force)?;
+            }
             Ok(())
         }
         Command::Completion { shell } => {

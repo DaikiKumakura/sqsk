@@ -48,4 +48,6 @@ jobs:
       - name: Regenerate Python-based fixtures and compare
         run: |
           python scripts/reference/gen_hash_vectors.py > tests/reference-parity/hash/vectors.json
+          python scripts/reference/gen_sourmash_vectors.py
+          git diff --exit-code tests/reference-parity/sourmash
           git diff --exit-code -I '"python":' -I '"xxhash":' tests/reference-parity/hash

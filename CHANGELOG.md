@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- FracMinHash sketch (`fmh[:scaled]`, `fmh-abund[:scaled]`, block 0x0202), `sourmash-dna` profile, `export-sourmash` and `compare` commands; hashes identical to sourmash 4.9.4.
 - UltraLogLog sketch (`--sketch ull[:p]`, block 0x0104), byte-identical to hash4j 0.20.0.
 
 ## 0.1.0 — 2026-12-09

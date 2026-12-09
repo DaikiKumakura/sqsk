@@ -65,7 +65,17 @@
 - {id: SQSK-ALG-THETA-001, description: Theta sketch with set operations, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-BOTTOMK-001, description: Bottom-k, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-MINHASH-001, description: MinHash, verification: {status: pending, evidence: []}}
-- {id: SQSK-ALG-FMH-001, description: FracMinHash with sourmash interoperability, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-FMH-001
+  description: FracMinHash (DNA, abundance, downsample, union, intersection, containment, Jaccard) and sourmash signature JSON export
+  implementation: [crates/sqsk-fracminhash/src/lib.rs, crates/sqsk-core/src/sourmash.rs, crates/sqsk-profile/src/lib.rs]
+  tests: [crates/sqsk-fracminhash/tests/fracminhash.rs, crates/sqsk-core/tests/end_to_end.rs, crates/sqsk-cli/tests/cli.rs]
+  verification: {status: verified, evidence: ["sourmash_parity: hashes, abundances, max_hash and md5sum identical to sourmash 4.9.4 (API and 'sourmash sketch dna') for 4 configurations", "exported signature loads in sourmash with identical md5 (manual check, 2026-12-09)", "estimate_unbiased_and_interval_covers"]}
+- {id: SQSK-ALG-FMH-002, description: "sourmash protein/Dayhoff/HP, fixed-size MinHash, signature import, manifests, ZIP collections", verification: {status: pending, evidence: []}}
+- id: SQSK-CLI-003
+  description: compare (Jaccard, containment, intersection per sketch) and export-sourmash commands
+  implementation: [crates/sqsk-cli/src/main.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-cli/tests/cli.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["sourmash_profile_compare_and_export", "sourmash_profile_requires_sourmash_hash_and_compare_works"]}
 - {id: SQSK-ALG-CMS-001, description: Count-Min sketch, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-SFS-001, description: Sampled frequency spectrum, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-SPACESAVING-001, description: SpaceSaving, verification: {status: pending, evidence: []}}

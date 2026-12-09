@@ -3,6 +3,7 @@
 
 use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
+use sqsk_fracminhash::FracMinHash;
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_types::SketchError;
 use sqsk_ultraloglog::UltraLogLog;
@@ -150,6 +151,49 @@ pub fn decode_ultraloglog(b: &[u8]) -> Result<UltraLogLog, SketchError> {
     let s = UltraLogLog::from_registers(p, c.take(1usize << p)?)?;
     c.finish()?;
     Ok(s)
+}
+
+/// FracMinHash: `u16 wire | u8 flags (bit 0 abundance) | u64 scaled | u64 n |
+/// n x u64 hashes (strictly increasing) | [n x u64 abundances]`.
+pub fn encode_fracminhash(s: &FracMinHash) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(u8::from(s.track_abundance()));
+    out.extend_from_slice(&s.scaled().to_le_bytes());
+    out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+    for h in s.hashes() {
+        out.extend_from_slice(&h.to_le_bytes());
+    }
+    if s.track_abundance() {
+        for (_, a) in s.hashes_with_abundance() {
+            out.extend_from_slice(&a.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Decode [`encode_fracminhash`].
+pub fn decode_fracminhash(b: &[u8]) -> Result<FracMinHash, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let flags = c.u8()?;
+    if flags > 1 {
+        return Err(bad(format!("unknown FracMinHash flags {flags}")));
+    }
+    let scaled = c.u64()?;
+    let n = c.u64()?;
+    let per = if flags == 1 { 16 } else { 8 };
+    if n > (b.len() as u64) / per {
+        return Err(bad("FracMinHash count exceeds payload"));
+    }
+    let n = n as usize;
+    let hashes: Vec<u64> = (0..n).map(|_| c.u64()).collect::<Result<_, _>>()?;
+    let ab: Option<Vec<u64>> = if flags == 1 {
+        Some((0..n).map(|_| c.u64()).collect::<Result<_, _>>()?)
+    } else {
+        None
+    };
+    c.finish()?;
+    FracMinHash::from_parts(scaled, &hashes, ab.as_deref())
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

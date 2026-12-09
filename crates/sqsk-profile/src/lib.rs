@@ -68,6 +68,15 @@ pub enum Profile {
         /// Interpret a trailing `/1` or `/2` as mate number.
         split_mate_suffix: bool,
     },
+    /// sourmash-compatible DNA k-mers (ADR-0007): the element is the
+    /// lexicographic minimum of the uppercase k-mer and its reverse
+    /// complement, hashed by sourmash's MurmurHash3 without a domain prefix.
+    /// k-mers with any other symbol (including U) are skipped, as sourmash
+    /// `add_sequence(force=True)` does.
+    SourmashDna {
+        /// k-mer length, 1..=1024.
+        k: usize,
+    },
 }
 
 /// Counters accumulated during extraction.
@@ -86,7 +95,7 @@ pub struct ExtractionStats {
 impl Profile {
     /// Validate parameters.
     pub fn validate(&self) -> Result<(), ProfileError> {
-        if let Self::DnaKmer { k, .. } = self
+        if let Self::DnaKmer { k, .. } | Self::SourmashDna { k } = self
             && !(1..=1024).contains(k)
         {
             return Err(ProfileError(format!("k = {k} outside 1..=1024")));
@@ -105,6 +114,7 @@ impl Profile {
             Self::DnaKmer { .. } => "dna-kmer",
             Self::ReadSequence { .. } => "read-sequence",
             Self::ReadId { .. } => "read-id",
+            Self::SourmashDna { .. } => "sourmash-dna",
         }
     }
 
@@ -135,6 +145,7 @@ impl Profile {
             } => {
                 format!("sqsk/read-id/v1/mate-suffix={split_mate_suffix}/ns={namespace}")
             }
+            Self::SourmashDna { k } => format!("sourmash/dna/k={k}"),
         }
     }
 
@@ -206,6 +217,19 @@ impl Profile {
                     json!({"namespace": namespace, "split_mate_suffix": split_mate_suffix});
                 d
             }
+            Self::SourmashDna { k } => {
+                let mut d = common(
+                    &format!("DNA k-mer of length {k} (sourmash semantics)"),
+                    "ASCII bytes of the uppercase k-mer (A,C,G,T), hashed by sourmash murmur64 without prefix",
+                    json!({"case": "uppercase", "u_policy": "reject", "alphabet": "ACGT"}),
+                    "k-mers containing any non-ACGT symbol are skipped and counted as filtered (sourmash add_sequence force=True)",
+                    "canonical: lexicographic minimum of k-mer and reverse complement (as sourmash)",
+                );
+                d["parameters"] = json!({"k": k, "canonical": true});
+                d["compatibility_rules"] =
+                    json!("hash values equal sourmash DNA MinHash hashes for the same k and seed");
+                d
+            }
         }
     }
 
@@ -224,7 +248,23 @@ impl Profile {
                 k,
                 canonical,
                 u_policy,
-            } => extract_kmers(&rec.seq, *k, *canonical, *u_policy, stats, buf, emit),
+            } => {
+                let mode = if *canonical {
+                    Orient::LexMin
+                } else {
+                    Orient::Forward
+                };
+                extract_kmers(&rec.seq, *k, mode, *u_policy, stats, buf, emit)
+            }
+            Self::SourmashDna { k } => extract_kmers(
+                &rec.seq,
+                *k,
+                Orient::LexMin,
+                UPolicy::Reject,
+                stats,
+                buf,
+                emit,
+            ),
             Self::ReadSequence { u_policy } => {
                 buf.clear();
                 for &b in &rec.seq {
@@ -312,10 +352,16 @@ fn complement(b: u8) -> u8 {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Orient {
+    Forward,
+    LexMin,
+}
+
 fn extract_kmers(
     seq: &[u8],
     k: usize,
-    canonical: bool,
+    mode: Orient,
     u_policy: UPolicy,
     stats: &mut ExtractionStats,
     buf: &mut Vec<u8>,
@@ -349,14 +395,16 @@ fn extract_kmers(
             continue;
         }
         let fwd = &norm[start..=end];
-        let use_rc = canonical && {
+        if mode != Orient::Forward {
             for (i, &b) in fwd.iter().enumerate() {
                 rc[k - 1 - i] = complement(b);
             }
-            rc.as_slice() < fwd
-        };
+        }
         buf.clear();
-        buf.extend_from_slice(if use_rc { &rc } else { fwd });
+        match mode {
+            Orient::Forward => buf.extend_from_slice(fwd),
+            Orient::LexMin => buf.extend_from_slice(if rc.as_slice() < fwd { &rc } else { fwd }),
+        }
         stats.elements += 1;
         emit(buf);
     }

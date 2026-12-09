@@ -24,13 +24,16 @@ without reopening the source data.
   hash4j-compatible register layout.
 - **UltraLogLog** (Ertl 2024): ML and optimal FGRA estimators, hash4j-compatible
   state (`--sketch ull[:p]`).
+- **FracMinHash** with sourmash interoperability: the `sourmash-dna` profile gives
+  hash values identical to sourmash, and `export-sourmash` writes signature JSON
+  that sourmash reads.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,
   zstd/gzip/uncompressed blocks, decompression limits.
 - **Inputs**: FASTA and FASTQ, plain, gzip, BGZF / concatenated gzip, zstd, or stdin.
-- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`.
-- **CLI**: `build`, `stats`, `inspect`, `verify`, `merge`, `completion`.
+- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`, `sourmash-dna`.
+- **CLI**: `build`, `stats`, `inspect`, `verify`, `merge`, `compare`, `export-sourmash`, `completion`.
 
 ## Verification
 
@@ -55,6 +58,9 @@ sqsk stats --json a.sqsk                             # machine-readable
 sqsk merge a.sqsk b.sqsk -o ab.sqsk                  # union of compatible sketches
 sqsk verify reads.sqsk --source reads.fastq.gz       # integrity and source digest
 sqsk inspect reads.sqsk                              # container structure
+sqsk compare a.sqsk b.sqsk                           # Jaccard / containment
+sqsk build g.fa --profile sourmash-dna -k 21 -o g.sqsk
+sqsk export-sourmash g.sqsk -o g.sig                 # sourmash signature
 ```
 
 Sketches are comparable only when profile, parameters and hash domain are

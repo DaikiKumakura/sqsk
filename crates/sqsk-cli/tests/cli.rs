@@ -202,3 +202,68 @@ fn errors_and_profiles() {
     }
     assert!(sqsk(&["completion", "bash"]).status.success());
 }
+
+#[test]
+fn sourmash_profile_compare_and_export() {
+    let d = dir("sourmash");
+    let fa = d.join("a.fa");
+    let fb = d.join("b.fa");
+    std::fs::write(
+        &fa,
+        ">a\nACGTACGGTTCAGGCATTACGGATCAGGCATACGGATTACAGGCATCA\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &fb,
+        ">b\nACGTACGGTTCAGGCATTACGGATCAGGCATACGGATTACAGGCATCAGGGTTTCCCAAA\n",
+    )
+    .unwrap();
+    let (sa, sb) = (d.join("a.sqsk"), d.join("b.sqsk"));
+    for (i, o) in [(&fa, &sa), (&fb, &sb)] {
+        let r = sqsk(&[
+            "build",
+            &s(i),
+            "--profile",
+            "sourmash-dna",
+            "-k",
+            "21",
+            "--sketch",
+            "fmh:1",
+            "--sketch",
+            "exact",
+            "-o",
+            &s(o),
+        ]);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    }
+    let r = sqsk(&["compare", &s(&sa), &s(&sb)]);
+    assert!(r.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    for x in v.as_array().unwrap() {
+        assert_eq!(x["containment_a_in_b"], 1.0, "{x}");
+    }
+    let r = sqsk(&["export-sourmash", &s(&sa), "--name", "a"]);
+    assert!(r.status.success());
+    let sig: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(sig[0]["signatures"][0]["ksize"], 21);
+    assert_eq!(sig[0]["signatures"][0]["seed"], 42);
+    // A native (non-sourmash) set cannot be exported: exit code 4.
+    let n = d.join("n.sqsk");
+    assert!(
+        sqsk(&[
+            "build",
+            &s(&fa),
+            "-k",
+            "21",
+            "--sketch",
+            "fmh:1",
+            "-o",
+            &s(&n)
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(sqsk(&["export-sourmash", &s(&n)]).status.code(), Some(4));
+    // Different profiles cannot be compared: exit code 4.
+    assert_eq!(sqsk(&["compare", &s(&sa), &s(&n)]).status.code(), Some(4));
+}
