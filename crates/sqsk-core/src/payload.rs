@@ -20,7 +20,11 @@ struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], SketchError> {
-        let end = self.i.checked_add(n).filter(|&e| e <= self.b.len()).ok_or_else(|| bad("payload truncated"))?;
+        let end = self
+            .i
+            .checked_add(n)
+            .filter(|&e| e <= self.b.len())
+            .ok_or_else(|| bad("payload truncated"))?;
         let s = &self.b[self.i..end];
         self.i = end;
         Ok(s)
@@ -38,11 +42,19 @@ impl<'a> Cursor<'a> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8")))
     }
     fn finish(&self) -> Result<(), SketchError> {
-        if self.i == self.b.len() { Ok(()) } else { Err(bad("trailing bytes in payload")) }
+        if self.i == self.b.len() {
+            Ok(())
+        } else {
+            Err(bad("trailing bytes in payload"))
+        }
     }
     fn version(&mut self) -> Result<(), SketchError> {
         let v = self.u16()?;
-        if v == WIRE_VERSION { Ok(()) } else { Err(bad(format!("unsupported payload wire version {v}"))) }
+        if v == WIRE_VERSION {
+            Ok(())
+        } else {
+            Err(bad(format!("unsupported payload wire version {v}")))
+        }
     }
 }
 

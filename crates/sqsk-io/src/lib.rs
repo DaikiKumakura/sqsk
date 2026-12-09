@@ -68,7 +68,11 @@ impl fmt::Display for InputError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::UnsupportedCompression(c) => {
-                write!(f, "{} compression is detected but not supported in this version of sqsk", c.name())
+                write!(
+                    f,
+                    "{} compression is detected but not supported in this version of sqsk",
+                    c.name()
+                )
             }
         }
     }
@@ -128,19 +132,32 @@ pub struct Input {
 
 /// Open a path, or standard input for `-`.
 pub fn open(path: &str) -> Result<Input, InputError> {
-    let raw: Box<dyn Read> = if path == "-" { Box::new(io::stdin().lock()) } else { Box::new(File::open(Path::new(path))?) };
+    let raw: Box<dyn Read> = if path == "-" {
+        Box::new(io::stdin().lock())
+    } else {
+        Box::new(File::open(Path::new(path))?)
+    };
     from_reader(raw)
 }
 
 /// Wrap any reader: detect compression, hash raw bytes, decompress.
 pub fn from_reader(raw: Box<dyn Read>) -> Result<Input, InputError> {
     let digest = SourceDigest::default();
-    let mut buffered = BufReader::with_capacity(1 << 16, Tee { inner: raw, digest: digest.clone() });
+    let mut buffered = BufReader::with_capacity(
+        1 << 16,
+        Tee {
+            inner: raw,
+            digest: digest.clone(),
+        },
+    );
     let head = buffered.fill_buf()?.to_vec();
     let compression = Compression::detect(&head);
     let reader: Box<dyn BufRead> = match compression {
         Compression::None => Box::new(buffered),
-        Compression::Gzip => Box::new(BufReader::with_capacity(1 << 16, flate2::bufread::MultiGzDecoder::new(buffered))),
+        Compression::Gzip => Box::new(BufReader::with_capacity(
+            1 << 16,
+            flate2::bufread::MultiGzDecoder::new(buffered),
+        )),
         Compression::Zstd => {
             let dec = ruzstd::decoding::StreamingDecoder::new(buffered)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
@@ -148,5 +165,9 @@ pub fn from_reader(raw: Box<dyn Read>) -> Result<Input, InputError> {
         }
         c => return Err(InputError::UnsupportedCompression(c)),
     };
-    Ok(Input { reader, compression, digest })
+    Ok(Input {
+        reader,
+        compression,
+        digest,
+    })
 }

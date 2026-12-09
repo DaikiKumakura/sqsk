@@ -62,7 +62,11 @@ pub struct Record {
 impl Record {
     /// First whitespace-delimited token of the header.
     pub fn id(&self) -> &[u8] {
-        let end = self.header.iter().position(|b| b.is_ascii_whitespace()).unwrap_or(self.header.len());
+        let end = self
+            .header
+            .iter()
+            .position(|b| b.is_ascii_whitespace())
+            .unwrap_or(self.header.len());
         &self.header[..end]
     }
 }
@@ -80,7 +84,14 @@ pub struct Reader<R> {
 impl<R: BufRead> Reader<R> {
     /// Wrap a buffered reader.
     pub fn new(inner: R) -> Self {
-        Self { inner, format: None, line: 0, buf: Vec::new(), pending_header: None, done: false }
+        Self {
+            inner,
+            format: None,
+            line: 0,
+            buf: Vec::new(),
+            pending_header: None,
+            done: false,
+        }
     }
 
     /// Detected format (after the first record has been read or [`Self::detect`] was called).
@@ -89,13 +100,19 @@ impl<R: BufRead> Reader<R> {
     }
 
     fn err(&self, message: impl Into<String>) -> ParseError {
-        ParseError { line: self.line, message: message.into() }
+        ParseError {
+            line: self.line,
+            message: message.into(),
+        }
     }
 
     /// Read one line into `self.buf` without the line terminator. Returns false at EOF.
     fn read_line(&mut self) -> Result<bool, ParseError> {
         self.buf.clear();
-        let n = self.inner.read_until(b'\n', &mut self.buf).map_err(|e| self.err(format!("I/O error: {e}")))?;
+        let n = self
+            .inner
+            .read_until(b'\n', &mut self.buf)
+            .map_err(|e| self.err(format!("I/O error: {e}")))?;
         if n == 0 {
             return Ok(false);
         }
@@ -138,7 +155,9 @@ impl<R: BufRead> Reader<R> {
         if self.format.is_none() && self.detect()?.is_none() {
             return Ok(false);
         }
-        let Some(header) = self.pending_header.take() else { return Ok(false) };
+        let Some(header) = self.pending_header.take() else {
+            return Ok(false);
+        };
         if header.is_empty() {
             return Err(self.err("empty record header"));
         }
@@ -156,7 +175,8 @@ impl<R: BufRead> Reader<R> {
                     if self.buf.first() == Some(&b';') {
                         continue; // legacy comment line
                     }
-                    rec.seq.extend(self.buf.iter().filter(|b| !b.is_ascii_whitespace()));
+                    rec.seq
+                        .extend(self.buf.iter().filter(|b| !b.is_ascii_whitespace()));
                 }
             }
             Format::Fastq => {
@@ -168,7 +188,9 @@ impl<R: BufRead> Reader<R> {
                     return Err(self.err("truncated FASTQ record: missing '+' line"));
                 }
                 if self.buf.first() != Some(&b'+') {
-                    return Err(self.err("expected '+' separator (multi-line FASTQ is not supported)"));
+                    return Err(
+                        self.err("expected '+' separator (multi-line FASTQ is not supported)")
+                    );
                 }
                 if !self.read_line()? {
                     return Err(self.err("truncated FASTQ record: missing quality line"));

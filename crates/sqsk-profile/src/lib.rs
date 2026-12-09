@@ -111,11 +111,23 @@ impl Profile {
     /// Hash domain string: equal exactly when encodings are comparable.
     pub fn hash_domain(&self) -> String {
         match self {
-            Self::DnaKmer { k, canonical, u_policy } => {
-                format!("sqsk/dna-kmer/v1/k={k}/canonical={canonical}/u={}", u_policy.name())
+            Self::DnaKmer {
+                k,
+                canonical,
+                u_policy,
+            } => {
+                format!(
+                    "sqsk/dna-kmer/v1/k={k}/canonical={canonical}/u={}",
+                    u_policy.name()
+                )
             }
-            Self::ReadSequence { u_policy } => format!("sqsk/read-sequence/v1/u={}", u_policy.name()),
-            Self::ReadId { namespace, split_mate_suffix } => {
+            Self::ReadSequence { u_policy } => {
+                format!("sqsk/read-sequence/v1/u={}", u_policy.name())
+            }
+            Self::ReadId {
+                namespace,
+                split_mate_suffix,
+            } => {
                 format!("sqsk/read-id/v1/mate-suffix={split_mate_suffix}/ns={namespace}")
             }
         }
@@ -123,7 +135,11 @@ impl Profile {
 
     /// Full descriptor with every field required by specification section 8.
     pub fn descriptor(&self) -> Value {
-        let common = |element: &str, encoding: &str, normalization: Value, filtering: &str, strand: &str| {
+        let common = |element: &str,
+                      encoding: &str,
+                      normalization: Value,
+                      filtering: &str,
+                      strand: &str| {
             json!({
                 "profile_id": self.id(),
                 "profile_version": self.version(),
@@ -142,13 +158,21 @@ impl Profile {
             })
         };
         match self {
-            Self::DnaKmer { k, canonical, u_policy } => {
+            Self::DnaKmer {
+                k,
+                canonical,
+                u_policy,
+            } => {
                 let mut d = common(
                     &format!("DNA k-mer of length {k}"),
                     "ASCII bytes of the uppercase k-mer (A,C,G,T)",
                     json!({"case": "uppercase", "u_policy": u_policy.name(), "alphabet": "ACGT"}),
                     "k-mers containing any non-ACGT symbol (IUPAC ambiguity codes, gaps, other) are skipped and counted as filtered",
-                    if *canonical { "canonical: lexicographic minimum of k-mer and reverse complement" } else { "forward strand only" },
+                    if *canonical {
+                        "canonical: lexicographic minimum of k-mer and reverse complement"
+                    } else {
+                        "forward strand only"
+                    },
                 );
                 d["parameters"] = json!({"k": k, "canonical": canonical});
                 d
@@ -160,7 +184,10 @@ impl Profile {
                 "records with symbols outside the IUPAC nucleotide alphabet are rejected with an error",
                 "as sequenced (no reverse complementing)",
             ),
-            Self::ReadId { namespace, split_mate_suffix } => {
+            Self::ReadId {
+                namespace,
+                split_mate_suffix,
+            } => {
                 let mut d = common(
                     "namespaced read identifier with mate number",
                     "namespace bytes, 0x00, identifier bytes, 0x00, mate digit ('0' unknown, '1', '2')",
@@ -168,8 +195,10 @@ impl Profile {
                     "none",
                     "not applicable",
                 );
-                d["namespace_requirements"] = json!("identity is comparable only within the same namespace");
-                d["parameters"] = json!({"namespace": namespace, "split_mate_suffix": split_mate_suffix});
+                d["namespace_requirements"] =
+                    json!("identity is comparable only within the same namespace");
+                d["parameters"] =
+                    json!({"namespace": namespace, "split_mate_suffix": split_mate_suffix});
                 d
             }
         }
@@ -186,12 +215,20 @@ impl Profile {
         stats.records += 1;
         stats.bases += rec.seq.len() as u64;
         match self {
-            Self::DnaKmer { k, canonical, u_policy } => extract_kmers(&rec.seq, *k, *canonical, *u_policy, stats, buf, emit),
+            Self::DnaKmer {
+                k,
+                canonical,
+                u_policy,
+            } => extract_kmers(&rec.seq, *k, *canonical, *u_policy, stats, buf, emit),
             Self::ReadSequence { u_policy } => {
                 buf.clear();
                 for &b in &rec.seq {
                     let u = b.to_ascii_uppercase();
-                    let u = if u == b'U' && *u_policy == UPolicy::ToT { b'T' } else { u };
+                    let u = if u == b'U' && *u_policy == UPolicy::ToT {
+                        b'T'
+                    } else {
+                        u
+                    };
                     if !is_iupac_nucleotide(u) || (u == b'U' && *u_policy == UPolicy::Reject) {
                         return Err(ProfileError(format!(
                             "record {:?}: symbol {:?} outside the IUPAC nucleotide alphabet",
@@ -205,10 +242,17 @@ impl Profile {
                 emit(buf);
                 Ok(())
             }
-            Self::ReadId { namespace, split_mate_suffix } => {
+            Self::ReadId {
+                namespace,
+                split_mate_suffix,
+            } => {
                 let mut id = rec.id();
                 let mut mate = b'0';
-                if *split_mate_suffix && id.len() > 2 && id[id.len() - 2] == b'/' && matches!(id[id.len() - 1], b'1' | b'2') {
+                if *split_mate_suffix
+                    && id.len() > 2
+                    && id[id.len() - 2] == b'/'
+                    && matches!(id[id.len() - 1], b'1' | b'2')
+                {
                     mate = id[id.len() - 1];
                     id = &id[..id.len() - 2];
                 }
@@ -227,7 +271,24 @@ impl Profile {
 }
 
 fn is_iupac_nucleotide(b: u8) -> bool {
-    matches!(b, b'A' | b'C' | b'G' | b'T' | b'U' | b'R' | b'Y' | b'S' | b'W' | b'K' | b'M' | b'B' | b'D' | b'H' | b'V' | b'N')
+    matches!(
+        b,
+        b'A' | b'C'
+            | b'G'
+            | b'T'
+            | b'U'
+            | b'R'
+            | b'Y'
+            | b'S'
+            | b'W'
+            | b'K'
+            | b'M'
+            | b'B'
+            | b'D'
+            | b'H'
+            | b'V'
+            | b'N'
+    )
 }
 
 #[inline]

@@ -1,0 +1,493 @@
+//! `sqsk` command-line interface.
+//!
+//! Exit codes: 0 success, 1 runtime error, 2 usage error, 3 verification
+//! failure, 4 incompatible inputs. Machine-readable output goes to stdout;
+//! diagnostics go to stderr.
+
+#![forbid(unsafe_code)]
+
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use serde_json::{Value, json};
+use sqsk_core::{BuildConfig, Error, SketchSet, SketchSpec};
+use sqsk_format::registry::Codec;
+use sqsk_format::{Limits, Reader};
+use sqsk_profile::{Profile, UPolicy};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    name = "sqsk",
+    version,
+    about = "Sequence Sketch: sketch biological datasets once, compare anywhere"
+)]
+struct Cli {
+    /// Print errors as JSON objects on stderr.
+    #[arg(long, global = true)]
+    json_errors: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ProfileName {
+    DnaKmer,
+    ReadSequence,
+    ReadId,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CodecName {
+    None,
+    Zstd,
+    Gzip,
+}
+
+impl From<CodecName> for Codec {
+    fn from(c: CodecName) -> Self {
+        match c {
+            CodecName::None => Codec::Uncompressed,
+            CodecName::Zstd => Codec::Zstd,
+            CodecName::Gzip => Codec::Gzip,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Sketch a FASTA/FASTQ file (plain, gzip, BGZF or zstd; `-` for stdin).
+    Build {
+        /// Input file or `-`.
+        input: String,
+        /// Semantic profile.
+        #[arg(long, value_enum, default_value = "dna-kmer")]
+        profile: ProfileName,
+        /// k-mer length for dna-kmer.
+        #[arg(long, short = 'k', default_value_t = 31)]
+        kmer: usize,
+        /// Use forward-strand k-mers instead of canonical k-mers.
+        #[arg(long)]
+        no_canonical: bool,
+        /// Treat U as invalid instead of converting it to T.
+        #[arg(long)]
+        reject_u: bool,
+        /// Namespace for read-id.
+        #[arg(long, default_value = "")]
+        namespace: String,
+        /// Keep a trailing /1 or /2 as part of the read identifier.
+        #[arg(long)]
+        keep_mate_suffix: bool,
+        /// Sketches: ell[:t,d,p], hll[:p], exact[:capacity]. Repeat or comma-separate is not allowed inside parameters; repeat the flag.
+        #[arg(long = "sketch", default_values_t = vec!["ell".to_string(), "exact".to_string()])]
+        sketches: Vec<String>,
+        /// Seed of the element hash.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Block codec.
+        #[arg(long, value_enum, default_value = "zstd")]
+        codec: CodecName,
+        /// Record the input file name (without directories) in metadata.
+        #[arg(long)]
+        record_file_name: bool,
+        /// Output path (default: `<input>.sqsk`; required for stdin).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print exact statistics and estimates.
+    Stats {
+        /// SQSK files.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// JSON output.
+        #[arg(long, conflicts_with = "tsv")]
+        json: bool,
+        /// TSV output (one row per sketch).
+        #[arg(long)]
+        tsv: bool,
+    },
+    /// Show container structure: header, metadata and block directory (JSON).
+    Inspect {
+        /// SQSK file.
+        file: PathBuf,
+    },
+    /// Verify checksums and decode every block; optionally check the source digest.
+    Verify {
+        /// SQSK file.
+        file: PathBuf,
+        /// Original source file whose SHA-256 must match the recorded one.
+        #[arg(long)]
+        source: Option<String>,
+    },
+    /// Merge compatible SQSK files (same profile, hash and sketch list).
+    Merge {
+        /// Input SQSK files.
+        #[arg(required = true, num_args = 2..)]
+        files: Vec<PathBuf>,
+        /// Output path.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Block codec.
+        #[arg(long, value_enum, default_value = "zstd")]
+        codec: CodecName,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print a shell completion script.
+    Completion {
+        /// Shell.
+        shell: clap_complete::Shell,
+    },
+}
+
+struct CliError {
+    code: u8,
+    kind: &'static str,
+    message: String,
+}
+
+impl From<Error> for CliError {
+    fn from(e: Error) -> Self {
+        let (code, kind) = match &e {
+            Error::Incompatible(_) => (4, "incompatible"),
+            Error::Format(_) => (3, "format"),
+            Error::Config(_) => (2, "config"),
+            _ => (1, "error"),
+        };
+        Self {
+            code,
+            kind,
+            message: e.to_string(),
+        }
+    }
+}
+
+fn err(code: u8, kind: &'static str, message: impl Into<String>) -> CliError {
+    CliError {
+        code,
+        kind,
+        message: message.into(),
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let json_errors = cli.json_errors;
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            if json_errors {
+                eprintln!(
+                    "{}",
+                    json!({"error": {"kind": e.kind, "message": e.message, "exit_code": e.code}})
+                );
+            } else {
+                eprintln!("sqsk: error: {}", e.message);
+            }
+            ExitCode::from(e.code)
+        }
+    }
+}
+
+fn read_file(p: &Path) -> Result<Vec<u8>, CliError> {
+    std::fs::read(p).map_err(|e| err(1, "io", format!("{}: {e}", p.display())))
+}
+
+fn load(p: &Path) -> Result<SketchSet, CliError> {
+    SketchSet::from_bytes(&read_file(p)?).map_err(|e| {
+        let mut c = CliError::from(e);
+        c.message = format!("{}: {}", p.display(), c.message);
+        c
+    })
+}
+
+/// Write atomically: temporary file in the same directory, then rename.
+fn write_atomic(path: &Path, data: &[u8], force: bool) -> Result<(), CliError> {
+    if path.exists() && !force {
+        return Err(err(
+            1,
+            "exists",
+            format!("{} exists (use --force to overwrite)", path.display()),
+        ));
+    }
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| err(2, "usage", "output path has no file name"))?;
+    let tmp = dir.join(format!(
+        ".{}.tmp-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err(1, "io", format!("{}: {e}", path.display())));
+    }
+    Ok(())
+}
+
+fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn run(cli: Cli) -> Result<(), CliError> {
+    match cli.command {
+        Command::Build {
+            input,
+            profile,
+            kmer,
+            no_canonical,
+            reject_u,
+            namespace,
+            keep_mate_suffix,
+            sketches,
+            seed,
+            codec,
+            record_file_name,
+            output,
+            force,
+        } => {
+            let u_policy = if reject_u {
+                UPolicy::Reject
+            } else {
+                UPolicy::ToT
+            };
+            let profile = match profile {
+                ProfileName::DnaKmer => Profile::DnaKmer {
+                    k: kmer,
+                    canonical: !no_canonical,
+                    u_policy,
+                },
+                ProfileName::ReadSequence => Profile::ReadSequence { u_policy },
+                ProfileName::ReadId => Profile::ReadId {
+                    namespace,
+                    split_mate_suffix: !keep_mate_suffix,
+                },
+            };
+            let sketches = sketches
+                .iter()
+                .map(|s| SketchSpec::parse(s))
+                .collect::<Result<Vec<_>, _>>()?;
+            let cfg = BuildConfig {
+                profile,
+                sketches,
+                hash: sqsk_hash::HashAlgorithm::Xxh3_64,
+                seed,
+                record_file_name,
+            };
+            let output = match output {
+                Some(o) => o,
+                None if input == "-" => {
+                    return Err(err(2, "usage", "--output is required when reading stdin"));
+                }
+                None => PathBuf::from(format!("{input}.sqsk")),
+            };
+            let set = SketchSet::build(&cfg, &input)?;
+            let bytes = set.to_bytes(codec.into())?;
+            write_atomic(&output, &bytes, force)?;
+            eprintln!(
+                "sqsk: wrote {} ({} records, {} elements, {} filtered)",
+                output.display(),
+                set.stats().records,
+                set.stats().elements,
+                set.stats().filtered
+            );
+            Ok(())
+        }
+        Command::Stats { files, json, tsv } => {
+            let mut all = Vec::new();
+            for f in &files {
+                let mut s = load(f)?.summary();
+                s["file"] = json!(f.display().to_string());
+                all.push(s);
+            }
+            if json {
+                let v = if all.len() == 1 {
+                    all.remove(0)
+                } else {
+                    Value::Array(all)
+                };
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&v).expect("serializable")
+                );
+            } else if tsv {
+                println!(
+                    "file\tprofile\trecords\telements\tfiltered\talgorithm\testimator\tstatus\tvalue\tlower95\tupper95"
+                );
+                for s in &all {
+                    for e in s["estimates"].as_array().expect("array") {
+                        let num =
+                            |v: &Value| v.as_f64().map_or("NA".to_string(), |x| format!("{x}"));
+                        println!(
+                            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                            s["file"].as_str().unwrap_or(""),
+                            s["profile"].as_str().unwrap_or(""),
+                            s["exact"]["records"],
+                            s["exact"]["elements"],
+                            s["exact"]["filtered_elements"],
+                            e["algorithm"].as_str().unwrap_or(""),
+                            e["estimator"].as_str().unwrap_or(""),
+                            e["status"].as_str().unwrap_or(""),
+                            num(&e["value"]),
+                            num(&e["interval"]["lower"]),
+                            num(&e["interval"]["upper"]),
+                        );
+                    }
+                }
+            } else {
+                for s in &all {
+                    println!("{}", s["file"].as_str().unwrap_or(""));
+                    println!(
+                        "  profile           {} ({})",
+                        s["profile"].as_str().unwrap_or(""),
+                        s["hash_domain"].as_str().unwrap_or("")
+                    );
+                    println!("  records (exact)   {}", s["exact"]["records"]);
+                    println!("  bases (exact)     {}", s["exact"]["bases"]);
+                    println!(
+                        "  elements (exact)  {}  [with multiplicity]",
+                        s["exact"]["elements"]
+                    );
+                    println!("  filtered (exact)  {}", s["exact"]["filtered_elements"]);
+                    for e in s["estimates"].as_array().expect("array") {
+                        let value = e["value"].as_f64();
+                        let line = match (value, e["interval"].as_object()) {
+                            (Some(v), Some(i)) => format!(
+                                "{v:.1}  (95% interval {:.1} - {:.1}, {})",
+                                i["lower"].as_f64().unwrap_or(f64::NAN),
+                                i["upper"].as_f64().unwrap_or(f64::NAN),
+                                e["estimator"].as_str().unwrap_or("")
+                            ),
+                            (Some(v), None) => format!(
+                                "{v}  ({}, {})",
+                                e["estimator"].as_str().unwrap_or(""),
+                                e["status"].as_str().unwrap_or("")
+                            ),
+                            (None, _) => {
+                                format!("not available ({})", e["status"].as_str().unwrap_or(""))
+                            }
+                        };
+                        println!(
+                            "  distinct [{}]  {line}",
+                            e["algorithm"].as_str().unwrap_or("")
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        Command::Inspect { file } => {
+            let f = std::fs::File::open(&file)
+                .map_err(|e| err(1, "io", format!("{}: {e}", file.display())))?;
+            let r = Reader::open(std::io::BufReader::new(f), Limits::default())
+                .map_err(|e| err(3, "format", e.to_string()))?;
+            let blocks: Vec<Value> = r
+                .entries()
+                .iter()
+                .map(|e| {
+                    json!({"block_type": format!("{:#06x}", e.block_type), "profile_id": e.profile_id, "codec": e.codec_id,
+                           "flags": e.flags, "required": e.is_required(), "offset": e.offset, "length": e.length,
+                           "uncompressed_length": e.uncompressed_length, "crc32c": format!("{:08x}", e.crc32c)})
+                })
+                .collect();
+            let out = json!({"format": {"major": sqsk_format::MAJOR_VERSION, "minor": sqsk_format::MINOR_VERSION}, "metadata": r.metadata(), "blocks": blocks});
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&out).expect("serializable")
+            );
+            Ok(())
+        }
+        Command::Verify { file, source } => {
+            let bytes = read_file(&file)?;
+            let set =
+                SketchSet::from_bytes(&bytes).map_err(|e| err(3, "verification", e.to_string()))?;
+            let digest = hex(&bytes[bytes.len() - sqsk_format::FOOTER_LEN..]);
+            let mut report = json!({"file": file.display().to_string(), "container": "ok", "container_sha256": digest,
+                                    "blocks": set.sketches().len(), "source": Value::Null});
+            if let Some(src) = source {
+                let recorded: Vec<String> =
+                    set.sources().iter().map(|s| s.sha256.clone()).collect();
+                let actual = hex(&sqsk_hash::sha256(
+                    &std::fs::read(&src).map_err(|e| err(1, "io", format!("{src}: {e}")))?,
+                ));
+                let ok = recorded.contains(&actual);
+                report["source"] = json!({"sha256": actual, "matches_recorded": ok});
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).expect("serializable")
+                );
+                if !ok {
+                    return Err(err(
+                        3,
+                        "verification",
+                        format!("source {src} does not match any recorded SHA-256"),
+                    ));
+                }
+                return Ok(());
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).expect("serializable")
+            );
+            Ok(())
+        }
+        Command::Merge {
+            files,
+            output,
+            codec,
+            force,
+        } => {
+            let mut merged: Option<SketchSet> = None;
+            for f in &files {
+                let bytes = read_file(f)?;
+                let digest = hex(&bytes[bytes.len().saturating_sub(sqsk_format::FOOTER_LEN)..]);
+                let mut s = SketchSet::from_bytes(&bytes).map_err(|e| {
+                    let mut c = CliError::from(e);
+                    c.message = format!("{}: {}", f.display(), c.message);
+                    c
+                })?;
+                match merged.as_mut() {
+                    None => {
+                        s.add_parent(digest);
+                        merged = Some(s);
+                    }
+                    Some(m) => {
+                        s.add_parent(digest);
+                        m.merge(&s).map_err(|e| {
+                            let mut c = CliError::from(e);
+                            c.message = format!("{}: {}", f.display(), c.message);
+                            c
+                        })?;
+                    }
+                }
+            }
+            let m = merged.expect("at least two inputs");
+            write_atomic(&output, &m.to_bytes(codec.into())?, force)?;
+            eprintln!(
+                "sqsk: merged {} files into {}",
+                files.len(),
+                output.display()
+            );
+            Ok(())
+        }
+        Command::Completion { shell } => {
+            clap_complete::generate(shell, &mut Cli::command(), "sqsk", &mut std::io::stdout());
+            Ok(())
+        }
+    }
+}

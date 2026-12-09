@@ -37,7 +37,16 @@ fn canonical_kmers(fasta: &str, k: usize) -> HashSet<String> {
         let seq: String = rec.lines().skip(1).collect();
         for w in seq.as_bytes().windows(k) {
             let f = String::from_utf8(w.to_vec()).unwrap();
-            let rc: String = f.chars().rev().map(|c| match c { 'A' => 'T', 'C' => 'G', 'G' => 'C', _ => 'A' }).collect();
+            let rc: String = f
+                .chars()
+                .rev()
+                .map(|c| match c {
+                    'A' => 'T',
+                    'C' => 'G',
+                    'G' => 'C',
+                    _ => 'A',
+                })
+                .collect();
             set.insert(if rc < f { rc } else { f });
         }
     }
@@ -46,8 +55,16 @@ fn canonical_kmers(fasta: &str, k: usize) -> HashSet<String> {
 
 fn cfg() -> BuildConfig {
     BuildConfig {
-        profile: Profile::DnaKmer { k: 21, canonical: true, u_policy: UPolicy::ToT },
-        sketches: vec![SketchSpec::parse("ell").unwrap(), SketchSpec::parse("hll:12").unwrap(), SketchSpec::parse("exact:1000000").unwrap()],
+        profile: Profile::DnaKmer {
+            k: 21,
+            canonical: true,
+            u_policy: UPolicy::ToT,
+        },
+        sketches: vec![
+            SketchSpec::parse("ell").unwrap(),
+            SketchSpec::parse("hll:12").unwrap(),
+            SketchSpec::parse("exact:1000000").unwrap(),
+        ],
         hash: sqsk_hash::HashAlgorithm::Xxh3_64,
         seed: 0,
         record_file_name: false,
@@ -69,7 +86,12 @@ fn build_roundtrip_and_exact_truth() {
     for s in &set.sketches()[..2] {
         let e = s.estimate();
         let se = e.uncertainty.unwrap().standard_error;
-        assert!((e.value.unwrap() - truth).abs() < 5.0 * se, "{} {:?} vs {truth}", s.algorithm(), e.value);
+        assert!(
+            (e.value.unwrap() - truth).abs() < 5.0 * se,
+            "{} {:?} vs {truth}",
+            s.algorithm(),
+            e.value
+        );
     }
     for codec in [Codec::Uncompressed, Codec::Zstd, Codec::Gzip] {
         let bytes = set.to_bytes(codec).unwrap();
@@ -77,7 +99,11 @@ fn build_roundtrip_and_exact_truth() {
         assert_eq!(back.sketches(), set.sketches());
         assert_eq!(back.stats(), set.stats());
         assert_eq!(back.sources(), set.sources());
-        assert_eq!(back.to_bytes(codec).unwrap(), bytes, "deterministic re-encoding");
+        assert_eq!(
+            back.to_bytes(codec).unwrap(),
+            bytes,
+            "deterministic re-encoding"
+        );
     }
     assert_eq!(set.sources()[0].media_type, "text/x-fasta");
     assert!(set.sources()[0].name.is_none());
@@ -100,7 +126,10 @@ fn gzip_input_and_source_digest() {
     assert_eq!(doubled.stats().records, 10);
     assert_eq!(zipped.sources()[0].compression, "gzip");
     assert_eq!(zipped.sources()[0].byte_length, gz.len() as u64);
-    let expected: String = sqsk_hash::sha256(&gz).iter().map(|b| format!("{b:02x}")).collect();
+    let expected: String = sqsk_hash::sha256(&gz)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     assert_eq!(zipped.sources()[0].sha256, expected);
 }
 
@@ -126,7 +155,11 @@ fn incompatible_merges_rejected() {
     let p = write_tmp("c.fa", fasta.as_bytes());
     let a = SketchSet::build(&cfg(), &p).unwrap();
     let mut other = cfg();
-    other.profile = Profile::DnaKmer { k: 31, canonical: true, u_policy: UPolicy::ToT };
+    other.profile = Profile::DnaKmer {
+        k: 31,
+        canonical: true,
+        u_policy: UPolicy::ToT,
+    };
     let b = SketchSet::build(&other, &p).unwrap();
     assert!(a.clone().merge(&b).is_err());
     let mut seeded = cfg();

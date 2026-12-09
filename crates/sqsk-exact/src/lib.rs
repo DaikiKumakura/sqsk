@@ -8,7 +8,9 @@
 
 #![forbid(unsafe_code)]
 
-use sqsk_types::{Cardinality, Estimate, EstimateStatus, InsertHash, Mergeable, Sketch, SketchError};
+use sqsk_types::{
+    Cardinality, Estimate, EstimateStatus, InsertHash, Mergeable, Sketch, SketchError,
+};
 use std::collections::BTreeSet;
 
 /// Exact set of hashes with a capacity bound.
@@ -22,7 +24,11 @@ pub struct ExactSmallSet {
 impl ExactSmallSet {
     /// New empty set.
     pub fn new(capacity: u32) -> Self {
-        Self { capacity, hashes: BTreeSet::new(), overflowed: false }
+        Self {
+            capacity,
+            hashes: BTreeSet::new(),
+            overflowed: false,
+        }
     }
 
     /// Capacity.
@@ -53,17 +59,31 @@ impl ExactSmallSet {
     }
 
     /// Restore from parts; hashes must be strictly increasing.
-    pub fn from_parts(capacity: u32, overflowed: bool, hashes: &[u64]) -> Result<Self, SketchError> {
+    pub fn from_parts(
+        capacity: u32,
+        overflowed: bool,
+        hashes: &[u64],
+    ) -> Result<Self, SketchError> {
         if overflowed && !hashes.is_empty() {
-            return Err(SketchError::InvalidState("overflowed set must be empty".into()));
+            return Err(SketchError::InvalidState(
+                "overflowed set must be empty".into(),
+            ));
         }
         if hashes.len() > capacity as usize {
-            return Err(SketchError::InvalidState("more hashes than capacity".into()));
+            return Err(SketchError::InvalidState(
+                "more hashes than capacity".into(),
+            ));
         }
         if hashes.windows(2).any(|w| w[0] >= w[1]) {
-            return Err(SketchError::InvalidState("hashes not strictly increasing".into()));
+            return Err(SketchError::InvalidState(
+                "hashes not strictly increasing".into(),
+            ));
         }
-        Ok(Self { capacity, hashes: hashes.iter().copied().collect(), overflowed })
+        Ok(Self {
+            capacity,
+            hashes: hashes.iter().copied().collect(),
+            overflowed,
+        })
     }
 
     /// Number of hashes present in both sets, when both are exact.

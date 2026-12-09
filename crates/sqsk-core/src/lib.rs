@@ -97,11 +97,15 @@ impl SketchSpec {
             let v: Result<Vec<u32>, _> = args.split(',').map(|x| x.trim().parse::<u32>()).collect();
             let v = v.map_err(|_| Error::Config(format!("invalid sketch arguments in {s:?}")))?;
             if v.len() != n {
-                return Err(Error::Config(format!("{name} expects {n} comma-separated values in {s:?}")));
+                return Err(Error::Config(format!(
+                    "{name} expects {n} comma-separated values in {s:?}"
+                )));
             }
             Ok(v)
         };
-        let small = |x: u32| u8::try_from(x).map_err(|_| Error::Config(format!("value {x} too large in {s:?}")));
+        let small = |x: u32| {
+            u8::try_from(x).map_err(|_| Error::Config(format!("value {x} too large in {s:?}")))
+        };
         match name {
             "ell" | "exaloglog" => {
                 let v = nums(3)?;
@@ -120,9 +124,15 @@ impl SketchSpec {
             }
             "exact" => {
                 let v = nums(1)?;
-                Ok(Self::ExactSmallSet(if v.is_empty() { 10_000 } else { v[0] }))
+                Ok(Self::ExactSmallSet(if v.is_empty() {
+                    10_000
+                } else {
+                    v[0]
+                }))
             }
-            _ => Err(Error::Config(format!("unknown sketch {name:?} (available: ell, hll, exact)"))),
+            _ => Err(Error::Config(format!(
+                "unknown sketch {name:?} (available: ell, hll, exact)"
+            ))),
         }
     }
 
@@ -209,7 +219,13 @@ impl AnySketch {
             (Self::ExaLogLog(a), Self::ExaLogLog(b)) => a.merge(b)?,
             (Self::HyperLogLog(a), Self::HyperLogLog(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
-            (a, b) => return Err(Error::Incompatible(format!("cannot merge {} with {}", a.algorithm(), b.algorithm()))),
+            (a, b) => {
+                return Err(Error::Incompatible(format!(
+                    "cannot merge {} with {}",
+                    a.algorithm(),
+                    b.algorithm()
+                )));
+            }
         }
         Ok(())
     }
@@ -260,8 +276,15 @@ impl BuildConfig {
     /// Default: canonical DNA 31-mers, ExaLogLog default + exact small set.
     pub fn default_kmers() -> Self {
         Self {
-            profile: Profile::DnaKmer { k: 31, canonical: true, u_policy: UPolicy::ToT },
-            sketches: vec![SketchSpec::ExaLogLog(ExaLogLogConfig::default_dense()), SketchSpec::ExactSmallSet(10_000)],
+            profile: Profile::DnaKmer {
+                k: 31,
+                canonical: true,
+                u_policy: UPolicy::ToT,
+            },
+            sketches: vec![
+                SketchSpec::ExaLogLog(ExaLogLogConfig::default_dense()),
+                SketchSpec::ExactSmallSet(10_000),
+            ],
             hash: HashAlgorithm::Xxh3_64,
             seed: 0,
             record_file_name: false,
@@ -297,12 +320,21 @@ impl SketchSet {
         let mut reader = sqsk_fastx::Reader::new(input.reader);
         let mut rec = sqsk_fastx::Record::default();
         let mut buf = Vec::new();
-        while reader.next_record(&mut rec).map_err(|e| Error::Input(format!("{path}: {e}")))? {
+        while reader
+            .next_record(&mut rec)
+            .map_err(|e| Error::Input(format!("{path}: {e}")))?
+        {
             set.add_record(&rec, &mut buf)?;
         }
-        let media_type = reader.format().map_or("application/octet-stream", |f| f.media_type());
+        let media_type = reader
+            .format()
+            .map_or("application/octet-stream", |f| f.media_type());
         let name = (cfg.record_file_name && path != "-")
-            .then(|| std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .then(|| {
+                std::path::Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+            })
             .flatten();
         set.sources.push(SourceInfo {
             media_type: media_type.into(),
@@ -359,7 +391,9 @@ impl SketchSet {
                 other.profile.hash_domain()
             )));
         }
-        if self.hasher.algorithm() != other.hasher.algorithm() || self.hasher.seed() != other.hasher.seed() {
+        if self.hasher.algorithm() != other.hasher.algorithm()
+            || self.hasher.seed() != other.hasher.seed()
+        {
             return Err(Error::Incompatible("hash algorithm or seed differs".into()));
         }
         if self.sketches.len() != other.sketches.len() {
@@ -388,7 +422,9 @@ impl SketchSet {
         let mut m = sqsk_format::empty_metadata(VERSION);
         m["source"] = match self.sources.as_slice() {
             [s] => source_json(s),
-            _ => json!({"media_type": "application/x-sqsk-merge", "inputs": self.sources.iter().map(source_json).collect::<Vec<_>>()}),
+            _ => {
+                json!({"media_type": "application/x-sqsk-merge", "inputs": self.sources.iter().map(source_json).collect::<Vec<_>>()})
+            }
         };
         m["profiles"] = json!([self.profile.descriptor()]);
         m["sketch_descriptors"] = Value::Array(
@@ -416,7 +452,8 @@ impl SketchSet {
                 "filtered_elements": u64_value(self.stats.filtered),
             }
         });
-        m["provenance"] = json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents});
+        m["provenance"] =
+            json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents});
         m
     }
 
@@ -425,9 +462,19 @@ impl SketchSet {
         let blocks = self
             .sketches
             .iter()
-            .map(|s| Block { block_type: s.block_type(), profile_id: 0, codec, flags: BLOCK_FLAG_REQUIRED, payload: s.encode() })
+            .map(|s| Block {
+                block_type: s.block_type(),
+                profile_id: 0,
+                codec,
+                flags: BLOCK_FLAG_REQUIRED,
+                payload: s.encode(),
+            })
             .collect();
-        Ok(Container { metadata: self.metadata(), blocks }.encode()?)
+        Ok(Container {
+            metadata: self.metadata(),
+            blocks,
+        }
+        .encode()?)
     }
 
     /// Restore from `.sqsk` bytes, verifying every checksum.
@@ -439,13 +486,17 @@ impl SketchSet {
         if profiles.len() != 1 {
             return Err(bad("exactly one profile is supported in this version"));
         }
-        let profile = profile_from_descriptor(&profiles[0]).ok_or_else(|| bad("unsupported profile descriptor"))?;
-        let descs = m["sketch_descriptors"].as_array().ok_or_else(|| bad("sketch_descriptors"))?;
+        let profile = profile_from_descriptor(&profiles[0])
+            .ok_or_else(|| bad("unsupported profile descriptor"))?;
+        let descs = m["sketch_descriptors"]
+            .as_array()
+            .ok_or_else(|| bad("sketch_descriptors"))?;
         let first = descs.first().ok_or_else(|| bad("no sketch descriptors"))?;
         let hash = HashAlgorithm::from_name(first["hash"]["algorithm"].as_str().unwrap_or(""))
             .ok_or_else(|| bad("unknown hash algorithm"))?;
         let seed = parse_u64(&first["hash"]["seed"]).ok_or_else(|| bad("hash seed"))?;
-        let hasher = ElementHasher::new(hash, seed, &profile.hash_domain()).map_err(|e| bad(&e.to_string()))?;
+        let hasher = ElementHasher::new(hash, seed, &profile.hash_domain())
+            .map_err(|e| bad(&e.to_string()))?;
         if first["hash"]["domain"].as_str() != Some(hasher.domain()) {
             return Err(bad("hash domain does not match profile"));
         }
@@ -453,19 +504,30 @@ impl SketchSet {
         for (i, b) in c.blocks.iter().enumerate() {
             match AnySketch::decode(b.block_type, &b.payload)? {
                 Some(s) => {
-                    let d = descs.iter().find(|d| d["block_index"].as_u64() == Some(i as u64)).ok_or_else(|| bad("block without descriptor"))?;
-                    if d["algorithm"].as_str() != Some(s.algorithm()) || d["hash"] != first["hash"] {
+                    let d = descs
+                        .iter()
+                        .find(|d| d["block_index"].as_u64() == Some(i as u64))
+                        .ok_or_else(|| bad("block without descriptor"))?;
+                    if d["algorithm"].as_str() != Some(s.algorithm()) || d["hash"] != first["hash"]
+                    {
                         return Err(bad("descriptor does not match block"));
                     }
                     sketches.push(s);
                 }
-                None if b.flags & BLOCK_FLAG_REQUIRED != 0 => return Err(bad("unsupported required block")),
+                None if b.flags & BLOCK_FLAG_REQUIRED != 0 => {
+                    return Err(bad("unsupported required block"));
+                }
                 None => {}
             }
         }
         let ex = &m["statistics"]["exact"];
         let get = |k: &str| parse_u64(&ex[k]).ok_or_else(|| bad("statistics.exact"));
-        let stats = ExtractionStats { records: get("records")?, bases: get("bases")?, elements: get("elements")?, filtered: get("filtered_elements")? };
+        let stats = ExtractionStats {
+            records: get("records")?,
+            bases: get("bases")?,
+            elements: get("elements")?,
+            filtered: get("filtered_elements")?,
+        };
         let src = &m["source"];
         let sources = match src.get("inputs").and_then(Value::as_array) {
             Some(list) => list.iter().filter_map(source_from_json).collect(),
@@ -473,9 +535,20 @@ impl SketchSet {
         };
         let parents = m["provenance"]["parents"]
             .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
-        Ok(Self { profile, hasher, sketches, stats, sources, parents })
+        Ok(Self {
+            profile,
+            hasher,
+            sketches,
+            stats,
+            sources,
+            parents,
+        })
     }
 
     /// JSON summary of statistics and estimates.
@@ -515,7 +588,9 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             canonical: d["parameters"]["canonical"].as_bool()?,
             u_policy: u_policy(d)?,
         },
-        "read-sequence" => Profile::ReadSequence { u_policy: u_policy(d)? },
+        "read-sequence" => Profile::ReadSequence {
+            u_policy: u_policy(d)?,
+        },
         "read-id" => Profile::ReadId {
             namespace: d["parameters"]["namespace"].as_str()?.into(),
             split_mate_suffix: d["parameters"]["split_mate_suffix"].as_bool()?,
