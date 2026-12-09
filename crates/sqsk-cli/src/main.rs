@@ -78,7 +78,7 @@ enum Command {
         /// Keep a trailing /1 or /2 as part of the read identifier.
         #[arg(long)]
         keep_mate_suffix: bool,
-        /// Sketches: ell[:t,d,p], hll[:p], exact[:capacity]. Repeat or comma-separate is not allowed inside parameters; repeat the flag.
+        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], exact[:capacity]. Repeat or comma-separate is not allowed inside parameters; repeat the flag.
         #[arg(long = "sketch", default_values_t = vec!["ell".to_string(), "exact".to_string()])]
         sketches: Vec<String>,
         /// Seed of the element hash.

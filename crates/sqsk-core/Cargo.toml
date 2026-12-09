@@ -14,6 +14,7 @@ sqsk-types = { path = "../sqsk-types" }
 sqsk-hash = { path = "../sqsk-hash" }
 sqsk-exaloglog = { path = "../sqsk-exaloglog" }
 sqsk-hyperloglog = { path = "../sqsk-hyperloglog" }
+sqsk-ultraloglog = { path = "../sqsk-ultraloglog" }
 sqsk-exact = { path = "../sqsk-exact" }
 sqsk-format = { path = "../sqsk-format" }
 sqsk-io = { path = "../sqsk-io" }

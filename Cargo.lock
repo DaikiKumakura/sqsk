@@ -649,6 +649,7 @@ dependencies = [
  "sqsk-io",
  "sqsk-profile",
  "sqsk-types",
+ "sqsk-ultraloglog",
 ]
 
 [[package]]
@@ -732,6 +733,17 @@ dependencies = [
 [[package]]
 name = "sqsk-types"
 version = "0.0.1"
+
+[[package]]
+name = "sqsk-ultraloglog"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-exaloglog",
+ "sqsk-hash",
+ "sqsk-types",
+]
 
 [[package]]
 name = "strsim"

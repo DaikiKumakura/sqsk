@@ -102,6 +102,7 @@ description: algorithm, wire version, parameters, profile index, hash
     i at bit offset `i·(6+t+d)`, least-significant bit first. Padding bits are 0.
   - Representation 1: `u32 count | count × u32 hash tokens`, strictly increasing.
 - **HyperLogLog (0x0103):** `u16 wire=1 | u8 p | 6-bit packed registers`, laid out as above.
+- **UltraLogLog (0x0104):** `u16 wire=1 | u8 p | 2^p one-byte registers` (hash4j state layout).
 - **Exact small set (0x0002):** `u16 wire=1 | u8 flags (bit 0 overflowed) | u32 capacity | u64 count | count × u64 hashes`, strictly increasing.
 
 Decoders reject trailing bytes, out-of-range parameters, invalid register

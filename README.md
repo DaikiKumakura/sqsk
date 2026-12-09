@@ -22,6 +22,8 @@ without reopening the source data.
   asymptotic relative standard error.
 - **HyperLogLog**: Ertl's improved raw and maximum-likelihood estimators,
   hash4j-compatible register layout.
+- **UltraLogLog** (Ertl 2024): ML and optimal FGRA estimators, hash4j-compatible
+  state (`--sketch ull[:p]`).
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,

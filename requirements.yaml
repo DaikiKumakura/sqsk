@@ -55,7 +55,11 @@
   tests: [crates/sqsk-exact/src/lib.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["merge_equals_union", "build_roundtrip_and_exact_truth (equals brute-force distinct k-mers)"]}
 - {id: SQSK-ALG-HLLPP-001, description: HyperLogLog++ (sparse, bias correction), verification: {status: pending, evidence: []}}
-- {id: SQSK-ALG-ULL-001, description: UltraLogLog, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-ULL-001
+  description: UltraLogLog insertion, merge, downsize, ML and optimal FGRA estimators
+  implementation: [crates/sqsk-ultraloglog/src/lib.rs, crates/sqsk-ultraloglog/src/tables.rs]
+  tests: [crates/sqsk-ultraloglog/tests/ultraloglog.rs]
+  verification: {status: verified, evidence: ["42 states byte-identical to hash4j 0.20.0", "FGRA estimates within 1e-12 and ML within 1e-7 of hash4j", "4 downsize states identical", "statistical_accuracy (bias, RMSE vs theory)"]}
 - {id: SQSK-ALG-SS1-001, description: SetSketch1 with joint ML estimation, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-SS2-001, description: SetSketch2 with joint ML estimation, verification: {status: pending, evidence: []}}
 - {id: SQSK-ALG-THETA-001, description: Theta sketch with set operations, verification: {status: pending, evidence: []}}

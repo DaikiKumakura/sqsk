@@ -5,6 +5,7 @@ use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_types::SketchError;
+use sqsk_ultraloglog::UltraLogLog;
 
 /// Current payload wire version.
 pub const WIRE_VERSION: u16 = 1;
@@ -126,6 +127,27 @@ pub fn decode_hyperloglog(b: &[u8]) -> Result<HyperLogLog, SketchError> {
         return Err(bad(format!("HyperLogLog precision {p} out of range")));
     }
     let s = HyperLogLog::from_packed_bytes(p, c.take(((1usize << p) * 6).div_ceil(8))?)?;
+    c.finish()?;
+    Ok(s)
+}
+
+/// UltraLogLog: `u16 wire | u8 p | 2^p one-byte registers` (hash4j state layout).
+pub fn encode_ultraloglog(s: &UltraLogLog) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(s.p());
+    out.extend_from_slice(s.registers());
+    out
+}
+
+/// Decode [`encode_ultraloglog`].
+pub fn decode_ultraloglog(b: &[u8]) -> Result<UltraLogLog, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let p = c.u8()?;
+    if !(sqsk_ultraloglog::MIN_P..=sqsk_ultraloglog::MAX_P).contains(&p) {
+        return Err(bad(format!("UltraLogLog precision {p} out of range")));
+    }
+    let s = UltraLogLog::from_registers(p, c.take(1usize << p)?)?;
     c.finish()?;
     Ok(s)
 }

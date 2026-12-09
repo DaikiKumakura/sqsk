@@ -63,6 +63,7 @@ fn cfg() -> BuildConfig {
         sketches: vec![
             SketchSpec::parse("ell").unwrap(),
             SketchSpec::parse("hll:12").unwrap(),
+            SketchSpec::parse("ull:12").unwrap(),
             SketchSpec::parse("exact:1000000").unwrap(),
         ],
         hash: sqsk_hash::HashAlgorithm::Xxh3_64,
@@ -80,10 +81,10 @@ fn build_roundtrip_and_exact_truth() {
     assert_eq!(set.stats().records, 50);
     assert_eq!(set.stats().elements, 50 * 980);
     // exact small set equals brute force (no 64-bit collisions expected at this size)
-    let exact = set.sketches()[2].estimate();
+    let exact = set.sketches()[3].estimate();
     assert_eq!(exact.value, Some(truth));
-    // ELL and HLL within 5 standard errors
-    for s in &set.sketches()[..2] {
+    // ELL, HLL and ULL within 5 standard errors
+    for s in &set.sketches()[..3] {
         let e = s.estimate();
         let se = e.uncertainty.unwrap().standard_error;
         assert!(

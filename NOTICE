@@ -1,0 +1,8 @@
+SQSK
+Copyright (c) 2026 Daiki Kumakura
+
+This product includes constants from hash4j (https://github.com/dynatrace-oss/hash4j),
+Copyright Dynatrace LLC, licensed under the Apache License, Version 2.0:
+- crates/sqsk-ultraloglog/src/tables.rs: estimation factors and register
+  contributions of the optimal FGRA estimator for UltraLogLog (hash4j 0.20.0).
+The UltraLogLog register layout, merge and downsize algorithms follow hash4j.

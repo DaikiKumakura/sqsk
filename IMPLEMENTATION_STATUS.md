@@ -10,7 +10,8 @@ exists in the current release. The machine-readable matrix with evidence is
 | ExaLogLog | complete (dense, sparse, ML, martingale, merge, reduce) | 128-bit hash analysis, aligned block type 0.4 |
 | HyperLogLog | complete (dense, improved raw, ML, merge, reduce) | HyperLogLog++ 0.2 |
 | Exact small set | complete | exact frequency histogram 0.4 |
-| UltraLogLog, Bottom-k, MinHash, Theta, FracMinHash | not implemented | 0.2 |
+| UltraLogLog | complete (ML, optimal FGRA, merge, downsize; hash4j parity) | — |
+| Bottom-k, MinHash, Theta, FracMinHash | not implemented | 0.2 |
 | SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
 | Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |

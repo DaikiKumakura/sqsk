@@ -18,6 +18,7 @@ use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
 use sqsk_types::{Cardinality, Estimate, Mergeable};
+use sqsk_ultraloglog::UltraLogLog;
 use std::fmt;
 
 /// Version of this producer.
@@ -71,6 +72,8 @@ pub enum AnySketch {
     ExaLogLog(ExaLogLog),
     /// HyperLogLog.
     HyperLogLog(HyperLogLog),
+    /// UltraLogLog.
+    UltraLogLog(UltraLogLog),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -82,12 +85,14 @@ pub enum SketchSpec {
     ExaLogLog(ExaLogLogConfig),
     /// HyperLogLog with precision `p`.
     HyperLogLog(u8),
+    /// UltraLogLog with precision `p`.
+    UltraLogLog(u8),
     /// Exact small set with capacity.
     ExactSmallSet(u32),
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -122,6 +127,12 @@ impl SketchSpec {
                 HyperLogLog::new(p)?;
                 Ok(Self::HyperLogLog(p))
             }
+            "ull" | "ultraloglog" => {
+                let v = nums(1)?;
+                let p = if v.is_empty() { 12 } else { small(v[0])? };
+                UltraLogLog::new(p)?;
+                Ok(Self::UltraLogLog(p))
+            }
             "exact" => {
                 let v = nums(1)?;
                 Ok(Self::ExactSmallSet(if v.is_empty() {
@@ -131,7 +142,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, exact)"
+                "unknown sketch {name:?} (available: ell, hll, ull, exact)"
             ))),
         }
     }
@@ -140,6 +151,7 @@ impl SketchSpec {
         match self {
             Self::ExaLogLog(c) => AnySketch::ExaLogLog(ExaLogLog::new(c)),
             Self::HyperLogLog(p) => AnySketch::HyperLogLog(HyperLogLog::new(p).expect("validated")),
+            Self::UltraLogLog(p) => AnySketch::UltraLogLog(UltraLogLog::new(p).expect("validated")),
             Self::ExactSmallSet(c) => AnySketch::ExactSmallSet(ExactSmallSet::new(c)),
         }
     }
@@ -151,6 +163,7 @@ impl AnySketch {
         match self {
             Self::ExaLogLog(_) => "exaloglog",
             Self::HyperLogLog(_) => "hyperloglog",
+            Self::UltraLogLog(_) => "ultraloglog",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -159,6 +172,7 @@ impl AnySketch {
         match self {
             Self::ExaLogLog(s) => s.add(h),
             Self::HyperLogLog(s) => s.add(h),
+            Self::UltraLogLog(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -168,6 +182,7 @@ impl AnySketch {
         match self {
             Self::ExaLogLog(s) => s.estimate_cardinality(),
             Self::HyperLogLog(s) => s.estimate_cardinality(),
+            Self::UltraLogLog(s) => s.estimate_cardinality(),
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
         }
     }
@@ -185,6 +200,10 @@ impl AnySketch {
                 json!({"p": s.p(), "register_width": 6, "register_count": 1u64 << s.p(), "hash_bits": 64,
                        "theoretical_rse": s.theoretical_rse()})
             }
+            Self::UltraLogLog(s) => {
+                json!({"p": s.p(), "register_width": 8, "register_count": 1u64 << s.p(), "hash_bits": 64,
+                       "theoretical_rse": 0.760_862_100_272_518_2 / ((1u64 << s.p()) as f64).sqrt()})
+            }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -193,6 +212,7 @@ impl AnySketch {
         match self {
             Self::ExaLogLog(_) => block_type::EXALOGLOG_PACKED,
             Self::HyperLogLog(_) => block_type::HYPERLOGLOG,
+            Self::UltraLogLog(_) => block_type::ULTRALOGLOG,
             Self::ExactSmallSet(_) => block_type::EXACT_SMALL_SET,
         }
     }
@@ -201,6 +221,7 @@ impl AnySketch {
         match self {
             Self::ExaLogLog(s) => payload::encode_exaloglog(s),
             Self::HyperLogLog(s) => payload::encode_hyperloglog(s),
+            Self::UltraLogLog(s) => payload::encode_ultraloglog(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -210,6 +231,7 @@ impl AnySketch {
         Ok(Some(match block_type {
             block_type::EXALOGLOG_PACKED => Self::ExaLogLog(payload::decode_exaloglog(b)?),
             block_type::HYPERLOGLOG => Self::HyperLogLog(payload::decode_hyperloglog(b)?),
+            block_type::ULTRALOGLOG => Self::UltraLogLog(payload::decode_ultraloglog(b)?),
             block_type::EXACT_SMALL_SET => Self::ExactSmallSet(payload::decode_exact_set(b)?),
             _ => return Ok(None),
         }))
@@ -219,6 +241,7 @@ impl AnySketch {
         match (self, other) {
             (Self::ExaLogLog(a), Self::ExaLogLog(b)) => a.merge(b)?,
             (Self::HyperLogLog(a), Self::HyperLogLog(b)) => a.merge(b)?,
+            (Self::UltraLogLog(a), Self::UltraLogLog(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -537,6 +560,7 @@ impl SketchSet {
                 e.block_type,
                 block_type::EXALOGLOG_PACKED
                     | block_type::HYPERLOGLOG
+                    | block_type::ULTRALOGLOG
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {
