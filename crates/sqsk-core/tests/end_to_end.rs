@@ -582,12 +582,12 @@ fn compare_reports_incompatible_pairs_and_bounded_theta_jaccard() {
     c2.sketches[0] = SketchSpec::parse("bottomk:200").unwrap();
     let a = SketchSet::build(
         &c1,
-        &write_tmp("ca.fa", random_fasta(31, 30, 500).as_bytes()),
+        &write_tmp("cmp_inc_a.fa", random_fasta(31, 30, 500).as_bytes()),
     )
     .unwrap();
     let b = SketchSet::build(
         &c2,
-        &write_tmp("cb.fa", random_fasta(32, 30, 500).as_bytes()),
+        &write_tmp("cmp_inc_b.fa", random_fasta(32, 30, 500).as_bytes()),
     )
     .unwrap();
     let r = a.compare(&b).unwrap();
