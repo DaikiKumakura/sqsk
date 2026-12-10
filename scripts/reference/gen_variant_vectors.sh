@@ -2,7 +2,7 @@
 # Variant parity fixture (ADR-0020): bcftools from bioconda, run in CI.
 set -euxo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-out="${1:?output directory}"
+out="${1:-tests/reference-parity/variant}"
 mkdir -p "$out"
 python3 "$here/gen_variant_input.py" "$out"
 samtools faidx "$out/ref.fa"
