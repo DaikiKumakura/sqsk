@@ -1,6 +1,7 @@
 //! Wire encodings of sketch payloads (wire version 1). Every field is
 //! explicit and little-endian; no in-memory layout is ever serialized.
 
+use sqsk_bottomk::BottomK;
 use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
@@ -286,6 +287,48 @@ pub fn decode_hllpp(b: &[u8]) -> Result<HyperLogLogPlusPlus, SketchError> {
     };
     c.finish()?;
     HyperLogLogPlusPlus::from_parts(p, sp, repr)
+}
+
+/// Bottom-k: `u16 wire | u8 flags (bit 0 abundance) | u32 k | u64 n (<= k) |
+/// n x u64 hashes (strictly increasing) | [n x u64 abundances]`.
+pub fn encode_bottomk(s: &BottomK) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(u8::from(s.track_abundance()));
+    out.extend_from_slice(&(s.k() as u32).to_le_bytes());
+    out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+    for h in s.hashes() {
+        out.extend_from_slice(&h.to_le_bytes());
+    }
+    if s.track_abundance() {
+        for (_, a) in s.hashes_with_abundance() {
+            out.extend_from_slice(&a.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Decode [`encode_bottomk`].
+pub fn decode_bottomk(b: &[u8]) -> Result<BottomK, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let flags = c.u8()?;
+    if flags > 1 {
+        return Err(bad(format!("unknown bottom-k flags {flags}")));
+    }
+    let k = c.u32()? as usize;
+    let n = c.u64()?;
+    if n > (b.len() as u64) / 8 {
+        return Err(bad("bottom-k count exceeds payload"));
+    }
+    let n = n as usize;
+    let hashes: Vec<u64> = (0..n).map(|_| c.u64()).collect::<Result<_, _>>()?;
+    let ab: Option<Vec<u64>> = if flags == 1 {
+        Some((0..n).map(|_| c.u64()).collect::<Result<_, _>>()?)
+    } else {
+        None
+    };
+    c.finish()?;
+    BottomK::from_parts(k, &hashes, ab.as_deref())
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

@@ -374,3 +374,84 @@ fn sourmash_profile_requires_sourmash_hash_and_compare_works() {
         }
     }
 }
+
+#[test]
+fn sourmash_num_minhash_parity() {
+    use sqsk_hash::HashAlgorithm;
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/sourmash/"
+    );
+    let f: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{dir}vectors.json")).unwrap())
+            .unwrap();
+    let text = std::fs::read_to_string(format!("{dir}input.fa")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let records: Vec<String> = lines
+        .chunks(2)
+        .map(|c| format!("{}\n{}\n", c[0], c[1]))
+        .collect();
+    let half = records.len() / 2;
+    for c in f["num_cases"].as_array().unwrap() {
+        let k = c["k"].as_u64().unwrap() as usize;
+        let num = c["num"].as_u64().unwrap();
+        let abund = c["abundance"].as_bool().unwrap();
+        let cfg = BuildConfig {
+            profile: Profile::SourmashDna { k },
+            sketches: vec![
+                SketchSpec::parse(&format!(
+                    "{}:{num}",
+                    if abund { "bottomk-abund" } else { "bottomk" }
+                ))
+                .unwrap(),
+            ],
+            hash: HashAlgorithm::SourmashMurmur64,
+            seed: 42,
+            record_file_name: false,
+        };
+        let build = |recs: &[String], name: &str| {
+            SketchSet::build(&cfg, &write_tmp(name, recs.concat().as_bytes())).unwrap()
+        };
+        let whole = build(&records, "num_whole.fa");
+        let AnySketch::BottomK(b) = &whole.sketches()[0] else {
+            panic!()
+        };
+        let want: Vec<u64> = c["hashes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(b.hashes().collect::<Vec<_>>(), want, "k={k} num={num}");
+        if abund {
+            let wa: Vec<u64> = c["abundances"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap())
+                .collect();
+            assert_eq!(
+                b.hashes_with_abundance()
+                    .map(|(_, a)| a)
+                    .collect::<Vec<_>>(),
+                wa
+            );
+        }
+        let sig = sqsk_core::sourmash::to_signature_json(&whole, Some("input")).unwrap();
+        assert_eq!(sig[0]["signatures"][0]["md5sum"], c["md5sum"]);
+        assert_eq!(sig[0]["signatures"][0]["num"], num);
+        let (x, y) = (
+            build(&records[..half], "num_a.fa"),
+            build(&records[half / 2..], "num_b.fa"),
+        );
+        let (AnySketch::BottomK(bx), AnySketch::BottomK(by)) = (&x.sketches()[0], &y.sketches()[0])
+        else {
+            panic!()
+        };
+        let j = bx.jaccard(by).unwrap().unwrap();
+        assert!(
+            (j - c["jaccard_first_half_vs_middle"].as_f64().unwrap()).abs() < 1e-12,
+            "jaccard {j}"
+        );
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "sqsk-bottomk"
+description = "Bottom-k (fixed-size MinHash) sketch for SQSK, sourmash compatible"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-types = { path = "../sqsk-types" }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+sqsk-hash = { path = "../sqsk-hash" }
+
+[lints]
+workspace = true

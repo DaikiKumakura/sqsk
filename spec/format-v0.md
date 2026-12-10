@@ -106,6 +106,7 @@ description: algorithm, wire version, parameters, profile index, hash
 - **FracMinHash (0x0202):** `u16 wire=1 | u8 flags (bit 0 abundance) | u64 scaled | u64 count | count × u64 hashes, strictly increasing, each ≤ max_hash(scaled) | [count × u64 abundances ≥ 1]`.
 - **Theta (0x0205):** `u16 wire=1 | u8 lg_k | u64 theta | u64 count | count × u64 63-bit values, strictly increasing, in 1..theta`.
 - **HyperLogLog++ (0x0105):** `u16 wire=1 | u8 p | u8 sp | u8 representation`; 0 = sparse: `u32 n | n × u32 flushed values (sorted, deduplicated) | u32 m | m × u32 buffered values (sorted)`; 1 = normal: `2^p` one-byte registers. Encoded sparse values follow zetasketch.
+- **Bottom-k (0x0201):** `u16 wire=1 | u8 flags (bit 0 abundance) | u32 k | u64 count ≤ k | count × u64 hashes, strictly increasing | [count × u64 abundances ≥ 1]`.
 - **Exact small set (0x0002):** `u16 wire=1 | u8 flags (bit 0 overflowed) | u32 capacity | u64 count | count × u64 hashes`, strictly increasing.
 
 Decoders reject trailing bytes, out-of-range parameters, invalid register

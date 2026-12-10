@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Bottom-k (`bottomk[:k]`, `bottomk-abund[:k]`, block 0x0201), identical to sourmash num MinHash; exported by `export-sourmash`.
 - HyperLogLog++ (`hllpp[:p[,sp]]`, block 0x0105), identical to zetasketch 0.1.0.
 - Theta sketch (`theta[:lg_k]`, block 0x0205) with set operations, identical to Apache DataSketches 5.2.0.
 - FracMinHash sketch (`fmh[:scaled]`, `fmh-abund[:scaled]`, block 0x0202), `sourmash-dna` profile, `export-sourmash` and `compare` commands; hashes identical to sourmash 4.9.4.

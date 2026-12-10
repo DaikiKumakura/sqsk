@@ -14,7 +14,8 @@ exists in the current release. The machine-readable matrix with evidence is
 | FracMinHash (DNA) + sourmash JSON export | complete (sourmash 4.9.4 parity) | protein/Dayhoff/HP, import, manifests, ZIP |
 | Theta | complete (union, intersection, A-not-B; DataSketches parity) | DataSketches binary format interop |
 | HyperLogLog++ | complete (sparse + normal, bias correction; zetasketch parity) | merge across precisions; zetasketch proto interop |
-| Bottom-k, MinHash | not implemented | 0.2 |
+| Bottom-k (sourmash num MinHash) | complete (sourmash parity) | — |
+| k-hash MinHash | not implemented | 0.2 |
 | SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
 | Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |

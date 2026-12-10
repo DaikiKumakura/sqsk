@@ -32,6 +32,8 @@ without reopening the source data.
   not bit-identical to sketching the combined input.
 - **HyperLogLog++** with the sparse representation and empirical bias
   correction, identical to Google zetasketch (`--sketch hllpp[:p[,sp]]`).
+- **Bottom-k** (sourmash fixed-size MinHash, `--sketch bottomk[:k]`), exported
+  as sourmash `num` signatures.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,

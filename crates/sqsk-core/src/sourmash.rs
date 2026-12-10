@@ -15,12 +15,39 @@ use sqsk_profile::Profile;
 /// sourmash's signature checksum: MD5 over the decimal k-mer size followed by
 /// each retained hash in decimal.
 pub fn signature_md5(ksize: usize, mh: &FracMinHash) -> String {
+    md5_of(ksize, mh.hashes())
+}
+
+fn md5_of(ksize: usize, hashes: impl Iterator<Item = u64>) -> String {
     let mut ctx = Md5::new();
     ctx.update(ksize.to_string());
-    for h in mh.hashes() {
+    for h in hashes {
         ctx.update(h.to_string());
     }
     ctx.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sig_json(
+    num: usize,
+    ksize: usize,
+    seed: u64,
+    max_hash: u64,
+    hashes: Vec<u64>,
+    abund: Option<Vec<u64>>,
+) -> Value {
+    let mut v = json!({
+        "num": num,
+        "ksize": ksize,
+        "seed": seed,
+        "max_hash": max_hash,
+        "md5sum": md5_of(ksize, hashes.iter().copied()),
+        "mins": hashes,
+        "molecule": "DNA",
+    });
+    if let Some(a) = abund {
+        v["abundances"] = json!(a);
+    }
+    v
 }
 
 /// sourmash signature JSON for every FracMinHash sketch of `set`.
@@ -40,32 +67,30 @@ pub fn to_signature_json(set: &SketchSet, name: Option<&str>) -> Result<Value, E
         .sketches()
         .iter()
         .filter_map(|s| match s {
-            AnySketch::FracMinHash(mh) => Some(mh),
+            AnySketch::FracMinHash(mh) => Some(sig_json(
+                0,
+                k,
+                seed,
+                mh.max_hash(),
+                mh.hashes().collect(),
+                mh.track_abundance()
+                    .then(|| mh.hashes_with_abundance().map(|(_, a)| a).collect()),
+            )),
+            AnySketch::BottomK(b) => Some(sig_json(
+                b.k(),
+                k,
+                seed,
+                0,
+                b.hashes().collect(),
+                b.track_abundance()
+                    .then(|| b.hashes_with_abundance().map(|(_, a)| a).collect()),
+            )),
             _ => None,
-        })
-        .map(|mh| {
-            let mut v = json!({
-                "num": 0,
-                "ksize": k,
-                "seed": seed,
-                "max_hash": mh.max_hash(),
-                "mins": mh.hashes().collect::<Vec<_>>(),
-                "md5sum": signature_md5(k, mh),
-                "molecule": "DNA",
-            });
-            if mh.track_abundance() {
-                v["abundances"] = json!(
-                    mh.hashes_with_abundance()
-                        .map(|(_, a)| a)
-                        .collect::<Vec<_>>()
-                );
-            }
-            v
         })
         .collect();
     if sigs.is_empty() {
         return Err(Error::Incompatible(
-            "no FracMinHash sketch to export".into(),
+            "no FracMinHash or bottom-k sketch to export".into(),
         ));
     }
     Ok(json!([{

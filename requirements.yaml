@@ -71,7 +71,11 @@
   implementation: [crates/sqsk-theta/src/lib.rs]
   tests: [crates/sqsk-theta/tests/theta.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["datasketches_parity: theta, retained values and estimates identical to Apache DataSketches 5.2.0 for 28 sketches and 16 set operations (union, intersection, a_not_b)", "statistical_accuracy (bias, RMSE band, 95% coverage)"]}
-- {id: SQSK-ALG-BOTTOMK-001, description: Bottom-k, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-BOTTOMK-001
+  description: Bottom-k (fixed-size MinHash) with abundances, merge, KMV estimate and Jaccard; sourmash num-signature export
+  implementation: [crates/sqsk-bottomk/src/lib.rs, crates/sqsk-core/src/sourmash.rs]
+  tests: [crates/sqsk-bottomk/tests/bottomk.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["sourmash_num_minhash_parity: hashes, abundances, md5sum and Jaccard identical to sourmash 4.9.4 num MinHash for 3 configurations", "kmv_estimate_unbiased"]}
 - {id: SQSK-ALG-MINHASH-001, description: MinHash, verification: {status: pending, evidence: []}}
 - id: SQSK-ALG-FMH-001
   description: FracMinHash (DNA, abundance, downsample, union, intersection, containment, Jaccard) and sourmash signature JSON export
