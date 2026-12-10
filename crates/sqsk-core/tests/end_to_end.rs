@@ -66,6 +66,8 @@ fn cfg() -> BuildConfig {
             SketchSpec::parse("ull:12").unwrap(),
             SketchSpec::parse("theta:10").unwrap(),
             SketchSpec::parse("hllpp:12").unwrap(),
+            SketchSpec::parse("ss1:1024").unwrap(),
+            SketchSpec::parse("ss2:1024").unwrap(),
             SketchSpec::parse("exact:1000000").unwrap(),
         ],
         hash: sqsk_hash::HashAlgorithm::Xxh3_64,
@@ -83,10 +85,10 @@ fn build_roundtrip_and_exact_truth() {
     assert_eq!(set.stats().records, 50);
     assert_eq!(set.stats().elements, 50 * 980);
     // exact small set equals brute force (no 64-bit collisions expected at this size)
-    let exact = set.sketches()[5].estimate();
+    let exact = set.sketches()[7].estimate();
     assert_eq!(exact.value, Some(truth));
     // ELL, HLL, ULL, Theta and HLL++ within 5 standard errors
-    for s in &set.sketches()[..5] {
+    for s in &set.sketches()[..7] {
         let e = s.estimate();
         let se = e.uncertainty.unwrap().standard_error;
         assert!(
@@ -208,6 +210,12 @@ fn payload_decoders_reject_garbage() {
         let _ = payload::decode_exaloglog(&data);
         let _ = payload::decode_hyperloglog(&data);
         let _ = payload::decode_exact_set(&data);
+        let _ = payload::decode_ultraloglog(&data);
+        let _ = payload::decode_fracminhash(&data);
+        let _ = payload::decode_theta(&data);
+        let _ = payload::decode_hllpp(&data);
+        let _ = payload::decode_bottomk(&data);
+        let _ = payload::decode_setsketch(&data, sqsk_setsketch::Variant::One);
     }
     // A huge declared token count must not allocate or panic.
     let mut evil = vec![1, 0, 2, 20, 11, 1];

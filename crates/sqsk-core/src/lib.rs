@@ -21,6 +21,7 @@ use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hllpp::HyperLogLogPlusPlus;
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
+use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
 use sqsk_theta::ThetaSketch;
 use sqsk_types::{Cardinality, Estimate, Mergeable};
 use sqsk_ultraloglog::UltraLogLog;
@@ -88,6 +89,8 @@ pub enum AnySketch {
     HyperLogLogPlusPlus(HyperLogLogPlusPlus),
     /// Bottom-k (fixed-size MinHash).
     BottomK(BottomK),
+    /// SetSketch1 or SetSketch2.
+    SetSketch(SetSketch),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -105,6 +108,14 @@ pub enum SketchSpec {
     Theta(u8),
     /// HyperLogLog++ with normal and sparse precision.
     HyperLogLogPlusPlus(u8, u8),
+    /// SetSketch (variant 1 or 2) with `m` registers and the paper's
+    /// recommended `b = 1.001`, `a = 20`, `q = 65534`.
+    SetSketch {
+        /// 1 or 2.
+        variant: u8,
+        /// Number of registers.
+        m: u32,
+    },
     /// Bottom-k with size `k` and abundance tracking.
     BottomK {
         /// Number of hashes kept.
@@ -124,7 +135,7 @@ pub enum SketchSpec {
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -192,6 +203,15 @@ impl SketchSpec {
                 HyperLogLogPlusPlus::new(p, sp)?;
                 Ok(Self::HyperLogLogPlusPlus(p, sp))
             }
+            "ss1" | "ss2" => {
+                let v = nums(1)?;
+                let m = if v.is_empty() { 4096 } else { v[0] };
+                SetSketch::new(SetSketchVariant::One, SetSketchParams::recommended(m))?;
+                Ok(Self::SetSketch {
+                    variant: if name == "ss1" { 1 } else { 2 },
+                    m,
+                })
+            }
             "bottomk" | "bottomk-abund" => {
                 let v = nums(1)?;
                 let k = if v.is_empty() { 1000 } else { v[0] };
@@ -216,7 +236,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, theta, exact)"
+                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, theta, exact)"
             ))),
         }
     }
@@ -227,6 +247,17 @@ impl SketchSpec {
             Self::HyperLogLog(p) => AnySketch::HyperLogLog(HyperLogLog::new(p).expect("validated")),
             Self::UltraLogLog(p) => AnySketch::UltraLogLog(UltraLogLog::new(p).expect("validated")),
             Self::Theta(lg_k) => AnySketch::Theta(ThetaSketch::new(lg_k).expect("validated")),
+            Self::SetSketch { variant, m } => AnySketch::SetSketch(
+                SetSketch::new(
+                    if variant == 1 {
+                        SetSketchVariant::One
+                    } else {
+                        SetSketchVariant::Two
+                    },
+                    SetSketchParams::recommended(m),
+                )
+                .expect("validated"),
+            ),
             Self::BottomK { k, abundance } => {
                 AnySketch::BottomK(BottomK::new(k as usize, abundance).expect("validated"))
             }
@@ -252,6 +283,7 @@ impl AnySketch {
             Self::Theta(_) => "theta",
             Self::HyperLogLogPlusPlus(_) => "hyperloglogplusplus",
             Self::BottomK(_) => "bottom-k",
+            Self::SetSketch(s) => sqsk_types::Sketch::algorithm(s),
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -265,6 +297,7 @@ impl AnySketch {
             Self::Theta(s) => s.add(h),
             Self::HyperLogLogPlusPlus(s) => s.add(h),
             Self::BottomK(s) => s.add(h),
+            Self::SetSketch(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -279,6 +312,7 @@ impl AnySketch {
             Self::Theta(s) => s.estimate_cardinality(),
             Self::HyperLogLogPlusPlus(s) => s.estimate_cardinality(),
             Self::BottomK(s) => s.estimate_cardinality(),
+            Self::SetSketch(s) => s.estimate_cardinality(),
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
         }
     }
@@ -313,6 +347,12 @@ impl AnySketch {
             Self::BottomK(s) => {
                 json!({"k": s.k(), "track_abundance": s.track_abundance(), "hash_bits": 64})
             }
+            Self::SetSketch(s) => {
+                let p = s.params();
+                json!({"register_count": p.m, "base": p.b, "rate": p.a, "q": p.q, "hash_bits": 64,
+                       "theoretical_rse": s.relative_standard_error(),
+                       "reference": "Ertl 2021 (PVLDB 14(11)); implemented from the paper, no reference implementation"})
+            }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -326,6 +366,10 @@ impl AnySketch {
             Self::Theta(_) => block_type::THETA,
             Self::HyperLogLogPlusPlus(_) => block_type::HYPERLOGLOG_PLUS_PLUS,
             Self::BottomK(_) => block_type::BOTTOM_K,
+            Self::SetSketch(s) => match s.variant() {
+                SetSketchVariant::One => block_type::SETSKETCH1,
+                SetSketchVariant::Two => block_type::SETSKETCH2,
+            },
             Self::ExactSmallSet(_) => block_type::EXACT_SMALL_SET,
         }
     }
@@ -339,6 +383,7 @@ impl AnySketch {
             Self::Theta(s) => payload::encode_theta(s),
             Self::HyperLogLogPlusPlus(s) => payload::encode_hllpp(s),
             Self::BottomK(s) => payload::encode_bottomk(s),
+            Self::SetSketch(s) => payload::encode_setsketch(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -355,6 +400,12 @@ impl AnySketch {
                 Self::HyperLogLogPlusPlus(payload::decode_hllpp(b)?)
             }
             block_type::BOTTOM_K => Self::BottomK(payload::decode_bottomk(b)?),
+            block_type::SETSKETCH1 => {
+                Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::One)?)
+            }
+            block_type::SETSKETCH2 => {
+                Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::Two)?)
+            }
             block_type::EXACT_SMALL_SET => Self::ExactSmallSet(payload::decode_exact_set(b)?),
             _ => return Ok(None),
         }))
@@ -369,6 +420,7 @@ impl AnySketch {
             (Self::Theta(a), Self::Theta(b)) => a.merge(b)?,
             (Self::HyperLogLogPlusPlus(a), Self::HyperLogLogPlusPlus(b)) => a.merge(b)?,
             (Self::BottomK(a), Self::BottomK(b)) => a.merge(b)?,
+            (Self::SetSketch(a), Self::SetSketch(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -667,6 +719,19 @@ impl SketchSet {
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": x.containment_in(y)?,
                            "containment_b_in_a": y.containment_in(x)?})
                     }
+                    (AnySketch::SetSketch(x), AnySketch::SetSketch(y)) => {
+                        let r = x.joint(y)?;
+                        let i = r.intersection();
+                        let c = |n: f64| match i {
+                            Some(i) if n > 0.0 => json!((i / n).min(1.0)),
+                            _ => Value::Null,
+                        };
+                        json!({"algorithm": a.algorithm(), "status": "joint-ml-estimate",
+                               "cardinality_a": r.n_a, "cardinality_b": r.n_b,
+                               "d_plus": r.d_plus, "d_minus": r.d_minus, "d_zero": r.d_zero,
+                               "intersection_estimate": i, "jaccard": r.jaccard,
+                               "containment_a_in_b": c(r.n_a), "containment_b_in_a": c(r.n_b)})
+                    }
                     (AnySketch::BottomK(x), AnySketch::BottomK(y)) => {
                         json!({"algorithm": a.algorithm(), "status": "bottom-k-estimate", "k": x.k(),
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": Value::Null,
@@ -950,6 +1015,8 @@ impl SketchSet {
                     | block_type::THETA
                     | block_type::HYPERLOGLOG_PLUS_PLUS
                     | block_type::BOTTOM_K
+                    | block_type::SETSKETCH1
+                    | block_type::SETSKETCH2
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {
@@ -963,7 +1030,10 @@ impl SketchSet {
                         .ok_or_else(|| bad("block without descriptor"))?;
                     if d["algorithm"].as_str() != Some(s.algorithm())
                         || d["hash"] != first["hash"]
-                        || d["parameters"] != s.parameters()
+                        // Compare canonical forms: RFC 8785 writes 20.0 as 20,
+                        // which parses back as an integer.
+                        || sqsk_format::canonical_json::to_canonical(&d["parameters"]).ok()
+                            != sqsk_format::canonical_json::to_canonical(&s.parameters()).ok()
                     {
                         return Err(bad("descriptor does not match block"));
                     }

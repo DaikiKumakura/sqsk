@@ -7,6 +7,7 @@ use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
 use sqsk_hllpp::{HyperLogLogPlusPlus, Repr as HllppRepr};
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
 use sqsk_theta::ThetaSketch;
 use sqsk_types::SketchError;
 use sqsk_ultraloglog::UltraLogLog;
@@ -329,6 +330,37 @@ pub fn decode_bottomk(b: &[u8]) -> Result<BottomK, SketchError> {
     };
     c.finish()?;
     BottomK::from_parts(k, &hashes, ab.as_deref())
+}
+
+/// SetSketch (block 0x0203 or 0x0204 gives the variant): `u16 wire | u32 m |
+/// f64 b | f64 a | u16 q | m x u16 registers (each <= q + 1)`.
+pub fn encode_setsketch(s: &SetSketch) -> Vec<u8> {
+    let p = s.params();
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&p.m.to_le_bytes());
+    out.extend_from_slice(&p.b.to_le_bytes());
+    out.extend_from_slice(&p.a.to_le_bytes());
+    out.extend_from_slice(&p.q.to_le_bytes());
+    for r in s.registers() {
+        out.extend_from_slice(&r.to_le_bytes());
+    }
+    out
+}
+
+/// Decode [`encode_setsketch`].
+pub fn decode_setsketch(b: &[u8], variant: SetSketchVariant) -> Result<SetSketch, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let m = c.u32()?;
+    let pb = f64::from_bits(c.u64()?);
+    let pa = f64::from_bits(c.u64()?);
+    let q = c.u16()?;
+    if u64::from(m) * 2 > b.len() as u64 {
+        return Err(bad("SetSketch register count exceeds payload"));
+    }
+    let regs: Vec<u16> = (0..m).map(|_| c.u16()).collect::<Result<_, _>>()?;
+    c.finish()?;
+    SetSketch::from_registers(variant, SetSketchParams { m, b: pb, a: pa, q }, &regs)
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

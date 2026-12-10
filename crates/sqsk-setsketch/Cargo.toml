@@ -1,0 +1,20 @@
+[package]
+name = "sqsk-setsketch"
+description = "SetSketch1 and SetSketch2 (Ertl 2021) for SQSK"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-hash = { path = "../sqsk-hash" }
+sqsk-types = { path = "../sqsk-types" }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+
+[lints]
+workspace = true

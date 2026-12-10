@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- SetSketch1 and SetSketch2 (`ss1[:m]`, `ss2[:m]`, blocks 0x0203/0x0204) with the corrected cardinality estimator and joint maximum-likelihood Jaccard in `compare`; implemented from Ertl (2021) and verified statistically (no usable reference implementation).
+- Fixed: descriptor parameters are compared in canonical form (integral floats).
+
 ## 0.2.0 — 2026-12-10
 - Fixed: sourmash `max_hash` now truncates like sourmash's Rust core (it was off by one for many scaled values above 2048).
 - `intersect` and `subtract` (exact, FracMinHash and Theta sketches); derived sets record unknown exact statistics.

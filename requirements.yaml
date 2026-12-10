@@ -64,8 +64,16 @@
   implementation: [crates/sqsk-ultraloglog/src/lib.rs, crates/sqsk-ultraloglog/src/tables.rs]
   tests: [crates/sqsk-ultraloglog/tests/ultraloglog.rs]
   verification: {status: verified, evidence: ["42 states byte-identical to hash4j 0.20.0", "FGRA estimates within 1e-12 and ML within 1e-7 of hash4j", "4 downsize states identical", "statistical_accuracy (bias, RMSE vs theory)"]}
-- {id: SQSK-ALG-SS1-001, description: SetSketch1 with joint ML estimation, verification: {status: pending, evidence: []}}
-- {id: SQSK-ALG-SS2-001, description: SetSketch2 with joint ML estimation, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-SS1-001
+  description: SetSketch1 with joint ML estimation
+  implementation: [crates/sqsk-setsketch/src/lib.rs]
+  tests: [crates/sqsk-setsketch/tests/setsketch.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["no usable reference implementation (ADR-0013); verified against the paper's theory", "optimised_update_equals_naive_algorithm", "merge_is_exact_and_order_free", "cardinality_matches_theory: RMSE within 25% of sqrt(((b+1)/(b-1) ln b - 1)/m) for b = 1.001 and 2", "joint_jaccard_matches_fisher_information: RMSE within 0.7-1.5x of the Fisher-information bound"]}
+- id: SQSK-ALG-SS2-001
+  description: SetSketch2 with joint ML estimation
+  implementation: [crates/sqsk-setsketch/src/lib.rs]
+  tests: [crates/sqsk-setsketch/tests/setsketch.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["no usable reference implementation (ADR-0013); verified against the paper's theory", "optimised_update_equals_naive_algorithm", "merge_is_exact_and_order_free", "cardinality_matches_theory: RMSE within 25% of sqrt(((b+1)/(b-1) ln b - 1)/m) for b = 1.001 and 2", "joint_jaccard_matches_fisher_information: RMSE within 0.7-1.5x of the Fisher-information bound"]}
 - id: SQSK-ALG-THETA-001
   description: Theta sketch (QuickSelect KMV) with union, intersection and A-not-B
   implementation: [crates/sqsk-theta/src/lib.rs]

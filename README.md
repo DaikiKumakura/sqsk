@@ -36,6 +36,8 @@ without reopening the source data.
   as sourmash `num` signatures.
 - **Set operations** `intersect` / `subtract`, and sourmash signature import
   (`import-sourmash`).
+- **SetSketch1/2** (`--sketch ss1[:m]`, `ss2[:m]`) with joint maximum-likelihood
+  Jaccard estimation in `compare`, implemented from the paper.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,

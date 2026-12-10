@@ -672,6 +672,7 @@ dependencies = [
  "sqsk-hyperloglog",
  "sqsk-io",
  "sqsk-profile",
+ "sqsk-setsketch",
  "sqsk-theta",
  "sqsk-types",
  "sqsk-ultraloglog",
@@ -773,6 +774,16 @@ dependencies = [
  "proptest",
  "serde_json",
  "sqsk-fastx",
+]
+
+[[package]]
+name = "sqsk-setsketch"
+version = "0.2.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-hash",
+ "sqsk-types",
 ]
 
 [[package]]
