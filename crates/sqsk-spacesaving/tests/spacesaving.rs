@@ -115,3 +115,23 @@ fn invalid_parts_are_rejected() {
     let mut a = SpaceSaving::new(2).unwrap();
     assert!(a.merge(&SpaceSaving::new(3).unwrap()).is_err());
 }
+
+#[test]
+fn merge_of_extreme_counts_saturates_without_panic() {
+    let c = |item, count, error| Counter { item, count, error };
+    let a = SpaceSaving::from_parts(
+        2,
+        u64::MAX,
+        &[c(1, u64::MAX - 1, u64::MAX - 2), c(2, u64::MAX, u64::MAX)],
+    )
+    .unwrap();
+    let b = SpaceSaving::from_parts(
+        2,
+        u64::MAX,
+        &[c(1, u64::MAX, u64::MAX - 1), c(3, u64::MAX, u64::MAX)],
+    )
+    .unwrap();
+    let mut m = a.clone();
+    m.merge(&b).unwrap();
+    assert!(m.top().iter().all(|x| x.error <= x.count));
+}

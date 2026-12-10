@@ -715,6 +715,18 @@ fn probminhash_compare_is_depth_invariant_and_merge_is_rejected() {
     assert_eq!(j(&back, &a2), Some(1.0));
     let mut m = a.clone();
     assert!(m.merge(&b).is_err());
+    // With other sketches present, --drop-additive drops only ProbMinHash.
+    let mut c2 = cfg();
+    c2.sketches = vec![
+        SketchSpec::parse("pmh:64").unwrap(),
+        SketchSpec::parse("hll:10").unwrap(),
+    ];
+    let x = SketchSet::build(&c2, &write_tmp("p4.fa", fasta.as_bytes())).unwrap();
+    let y = SketchSet::build(&c2, &write_tmp("p5.fa", other.as_bytes())).unwrap();
+    let mut xy = x.clone();
+    assert_eq!(xy.merge_with(&y, true).unwrap(), Overlap::Disjoint);
+    assert_eq!(xy.sketches().len(), 1);
+    assert_eq!(xy.stats().records, 60);
 }
 
 #[test]
@@ -784,4 +796,17 @@ fn provenance_aware_merge() {
     let (derived, _) = a.set_operation(&b, SetOp::Intersection).unwrap();
     assert_eq!(derived.observation_scope(), None);
     assert_eq!(a.observation_overlap(&derived), Overlap::Unknown);
+}
+
+#[test]
+fn identical_source_merge_still_checks_parameters() {
+    let fa = random_fasta(41, 5, 200);
+    let p = write_tmp("ident.fa", fa.as_bytes());
+    let mut c = cfg();
+    c.sketches = vec![SketchSpec::parse("cms:3,64").unwrap()];
+    let mut a = SketchSet::build(&c, &p).unwrap();
+    c.sketches = vec![SketchSpec::parse("cms:3,128").unwrap()];
+    let b = SketchSet::build(&c, &p).unwrap();
+    assert_eq!(a.observation_overlap(&b), Overlap::Identical);
+    assert!(a.merge(&b).is_err());
 }

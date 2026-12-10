@@ -312,7 +312,12 @@ impl Mergeable for SpaceSaving {
         }
         for c in o.internal_order() {
             all.entry(c.item)
-                .and_modify(|e| *e = (e.0 - mb + c.count, e.1 - mb + c.error))
+                .and_modify(|e| {
+                    *e = (
+                        (e.0 - mb).saturating_add(c.count),
+                        (e.1 - mb).saturating_add(c.error),
+                    )
+                })
                 .or_insert((c.count.saturating_add(ma), c.error.saturating_add(ma)));
         }
         let mut v: Vec<Counter> = all

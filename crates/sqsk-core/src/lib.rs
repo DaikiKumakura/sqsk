@@ -947,19 +947,43 @@ impl SketchSet {
         let overlap = self.observation_overlap(other);
         match overlap {
             Overlap::Identical => {
+                // Same parameters are still required (a trial merge checks
+                // them; ProbMinHash, never mergeable, only needs equal size).
                 for (a, b) in self.sketches.iter().zip(&other.sketches) {
-                    if a.algorithm() != b.algorithm() {
-                        return Err(Error::Incompatible("sketch lists differ".into()));
+                    match (a, b) {
+                        (AnySketch::ProbMinHash(x), AnySketch::ProbMinHash(y)) => {
+                            x.jaccard(y)?;
+                        }
+                        _ => a.clone().merge(b)?,
                     }
                 }
                 self.merge_rest_metadata();
             }
             Overlap::Disjoint => {
-                let mut merged = self.sketches.clone();
-                for (a, b) in merged.iter_mut().zip(&other.sketches) {
-                    a.merge(b)?;
+                // ProbMinHash never merges (weights must be aggregated
+                // first); with drop_additive it is dropped like elsewhere.
+                let mut merged = Vec::new();
+                let mut dropped = Vec::new();
+                for (a, b) in self.sketches.iter().zip(&other.sketches) {
+                    if drop_additive && matches!(a, AnySketch::ProbMinHash(_)) {
+                        dropped.push(a.algorithm().to_string());
+                        continue;
+                    }
+                    let mut x = a.clone();
+                    x.merge(b)?;
+                    merged.push(x);
+                }
+                if merged.is_empty() {
+                    return Err(Error::Incompatible(
+                        "no sketch remains after dropping ProbMinHash".into(),
+                    ));
                 }
                 self.merge_rest(other, merged);
+                for d in dropped {
+                    if !self.dropped_additive.contains(&d) {
+                        self.dropped_additive.push(d);
+                    }
+                }
             }
             Overlap::Partial | Overlap::Unknown => {
                 let additive: Vec<&'static str> = self
