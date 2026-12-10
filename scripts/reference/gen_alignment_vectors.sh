@@ -12,6 +12,9 @@ samtools view --no-PG -b -o "$out/input.bam" "$out/input.sam"
 # Default samtools fastq: excludes secondary and supplementary (-F 0x900),
 # restores the original orientation of reverse-strand reads, appends /1 /2.
 samtools fastq "$out/input.bam" > "$out/expected.fastq"
-printf '{"reference":"samtools","version":"%s","generator":"scripts/reference/gen_alignment_vectors.sh","command":"samtools fastq input.bam"}\n' \
-  "$(samtools --version | sed -n 1p | cut -d" " -f2)" > "$out/provenance.json"
+# Mapped primary alignments (-F 0x904) as aligned spans from bedtools.
+samtools view -b -F 0x904 "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
+  | python3 "$here/alignment_positions.py" > "$out/expected_positions.tsv"
+printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar"]}\n' \
+  "$(samtools --version | sed -n 1p | cut -d" " -f2)" "$(bedtools --version | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"

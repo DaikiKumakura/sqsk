@@ -32,7 +32,7 @@ def rec(name, flag, pos, cigar, seq, q, extra=""):
 
 for i in range(300):
     n = r.choice([50, 75, 100, 151])
-    pos = r.randrange(1, len(ref) - n)
+    pos = r.randrange(1, len(ref) - n - 10)
     frag = ref[pos - 1 : pos - 1 + n]
     if r.random() < 0.05:
         frag = frag[:10] + "N" + frag[11:]
@@ -47,14 +47,31 @@ for i in range(300):
         flag |= 0x200
     name = "read%04d" % i
     q = qual(n)
+    # Primary CIGAR with clips, insertions or deletions (SEQ length equals
+    # the query-consuming operations M/I/S).
+    cig = "%dM" % n
+    v = r.random()
+    if v < 0.15:
+        c1, c2 = r.randrange(1, 12), r.randrange(0, 12)
+        cig = "%dS%dM" % (c1, n - c1) + ("" if c2 == 0 or c2 >= n - c1 else "")
+        if c2 and n - c1 - c2 > 5:
+            cig = "%dS%dM%dS" % (c1, n - c1 - c2, c2)
+    elif v < 0.25:
+        a_ = r.randrange(10, n - 10)
+        cig = "%dM%dD%dM" % (a_, r.randrange(1, 6), n - a_)
+    elif v < 0.33:
+        a_, ins = r.randrange(10, n - 15), r.randrange(1, 5)
+        cig = "%dM%dI%dM" % (a_, ins, n - a_ - ins)
+    elif v < 0.38:
+        cig = "3H%dM4S" % (n - 4)
     if paired:
         mate = ref[pos + 50 : pos + 50 + n] if pos + 50 + n <= len(ref) else ref[-n:]
         f1 = flag | 0x1 | 0x40
         f2 = (0x1 | 0x80) | (0 if rev else 0x10)
-        rec(name, f1, pos, "%dM" % n, frag, q)
+        rec(name, f1, pos, cig, frag, q)
         rec(name, f2, max(1, min(pos + 51, len(ref) - n)), "%dM" % n, mate if not f2 & 0x10 else mate, qual(n))
     else:
-        rec(name, flag, pos, "%dM" % n, frag, q)
+        rec(name, flag, pos, cig, frag, q)
     if r.random() < 0.1:  # secondary alignment, SEQ omitted
         rec(name, (flag & 0x10) | 0x100 | (0x41 if paired else 0), r.randrange(1, len(ref) - n), "%dM" % n, "*", "*")
     if r.random() < 0.08:  # supplementary, hard clipped
