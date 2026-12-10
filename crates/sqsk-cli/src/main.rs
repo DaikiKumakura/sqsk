@@ -93,6 +93,18 @@ enum Command {
         /// Position used by alignment-position.
         #[arg(long, value_enum, default_value = "five-prime")]
         anchor: AnchorName,
+        /// SAM/BAM: drop duplicate records (FLAG 0x400).
+        #[arg(long)]
+        exclude_duplicates: bool,
+        /// SAM/BAM: drop QC-fail records (FLAG 0x200).
+        #[arg(long)]
+        exclude_qcfail: bool,
+        /// SAM/BAM: drop records with MAPQ below this.
+        #[arg(long, default_value_t = 0)]
+        min_mapq: u8,
+        /// SAM/BAM: keep only records with this RG tag (records without RG are dropped).
+        #[arg(long)]
+        read_group: Option<String>,
         /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], hllpp[:p[,sp]], exact[:capacity]; repeat the flag.
         /// Default: ell and exact (fmh for sourmash-dna).
         #[arg(long = "sketch")]
@@ -391,6 +403,10 @@ fn run(cli: Cli) -> Result<(), CliError> {
             namespace,
             keep_mate_suffix,
             anchor,
+            exclude_duplicates,
+            exclude_qcfail,
+            min_mapq,
+            read_group,
             sketches,
             seed,
             codec,
@@ -450,6 +466,12 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 hash,
                 seed,
                 record_file_name,
+                alignment_filter: sqsk_alignment::Filter {
+                    exclude_duplicates,
+                    exclude_qcfail,
+                    min_mapq,
+                    read_group,
+                },
             };
             let output = match output {
                 Some(o) => o,

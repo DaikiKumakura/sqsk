@@ -30,6 +30,7 @@ fn produced_metadata_matches_schema() {
         hash,
         seed,
         record_file_name: true,
+        alignment_filter: Default::default(),
     };
     let dna = Profile::DnaKmer {
         k: 21,

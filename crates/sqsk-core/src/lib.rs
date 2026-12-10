@@ -634,6 +634,9 @@ pub struct SourceInfo {
     pub sha256: String,
     /// File name without directories, if known and requested.
     pub name: Option<String>,
+    /// SAM/BAM record filter applied to this source (canonical text, e.g.
+    /// `exclude-duplicates,min-mapq=20`); `None` when every record was kept.
+    pub record_filter: Option<String>,
 }
 
 /// A profile, hasher and sketches over one dataset (or a merge of several).
@@ -670,6 +673,8 @@ pub struct BuildConfig {
     pub seed: u64,
     /// Record the input file name (no directories) in metadata.
     pub record_file_name: bool,
+    /// SAM/BAM record filter (default keeps every primary record).
+    pub alignment_filter: sqsk_alignment::Filter,
 }
 
 impl BuildConfig {
@@ -688,6 +693,7 @@ impl BuildConfig {
             hash: HashAlgorithm::Xxh3_64,
             seed: 0,
             record_file_name: false,
+            alignment_filter: sqsk_alignment::Filter::default(),
         }
     }
 }
@@ -741,8 +747,9 @@ impl SketchSet {
         let head = input.reader.fill_buf().map_err(|e| in_err(&e))?;
         let media_type = if let Some(kind) = sqsk_alignment::sniff(head) {
             // SAM/BAM: reads in their original orientation (sqsk-alignment).
-            let mut reader =
-                sqsk_alignment::AlignmentReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
+            let mut reader = sqsk_alignment::AlignmentReader::new(kind, input.reader)
+                .map_err(|e| in_err(&e))?
+                .with_filter(cfg.alignment_filter.clone());
             if let Profile::AlignmentPosition { anchor } = set.profile {
                 while let Some(kept) = reader
                     .next_position(anchor, &mut buf)
@@ -759,6 +766,7 @@ impl SketchSet {
                 while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
                     set.add_record(&rec, &mut buf)?;
                 }
+                set.stats.filtered += reader.stats().excluded;
             }
             kind.media_type()
         } else {
@@ -766,6 +774,11 @@ impl SketchSet {
                 return Err(Error::Input(format!(
                     "{path}: the {} profile needs SAM or BAM input",
                     set.profile.id()
+                )));
+            }
+            if !cfg.alignment_filter.is_default() {
+                return Err(Error::Input(format!(
+                    "{path}: record filters apply only to SAM or BAM input"
                 )));
             }
             let mut reader = sqsk_fastx::Reader::new(input.reader);
@@ -776,6 +789,7 @@ impl SketchSet {
                 .format()
                 .map_or("application/octet-stream", |f| f.media_type())
         };
+        let record_filter = filter_text(&cfg.alignment_filter);
         let name = (cfg.record_file_name && path != "-")
             .then(|| {
                 std::path::Path::new(path)
@@ -789,6 +803,7 @@ impl SketchSet {
             byte_length: digest.byte_length(),
             sha256: digest.sha256_hex(),
             name,
+            record_filter,
         });
         Ok(set)
     }
@@ -1090,6 +1105,15 @@ impl SketchSet {
             || self.hasher.seed() != other.hasher.seed()
         {
             return Err(Error::Incompatible("hash algorithm or seed differs".into()));
+        }
+        let filters = |s: &Self| -> std::collections::BTreeSet<Option<String>> {
+            s.sources.iter().map(|x| x.record_filter.clone()).collect()
+        };
+        let (a, b) = (filters(self), filters(other));
+        if !a.is_empty() && !b.is_empty() && a != b {
+            return Err(Error::Incompatible(format!(
+                "SAM/BAM record filters differ: {a:?} vs {b:?}"
+            )));
         }
         Ok(())
     }
@@ -1591,7 +1615,28 @@ fn source_json(s: &SourceInfo) -> Value {
     if let Some(n) = &s.name {
         v["name"] = json!(n);
     }
+    if let Some(f) = &s.record_filter {
+        v["record_filter"] = json!(f);
+    }
     v
+}
+
+/// Canonical text of a non-default record filter.
+fn filter_text(f: &sqsk_alignment::Filter) -> Option<String> {
+    let mut parts = Vec::new();
+    if f.exclude_duplicates {
+        parts.push("exclude-duplicates".to_string());
+    }
+    if f.exclude_qcfail {
+        parts.push("exclude-qcfail".to_string());
+    }
+    if f.min_mapq > 0 {
+        parts.push(format!("min-mapq={}", f.min_mapq));
+    }
+    if let Some(rg) = &f.read_group {
+        parts.push(format!("read-group={rg}"));
+    }
+    (!parts.is_empty()).then(|| parts.join(","))
 }
 
 fn source_from_json(v: &Value) -> Option<SourceInfo> {
@@ -1601,6 +1646,10 @@ fn source_from_json(v: &Value) -> Option<SourceInfo> {
         byte_length: parse_u64(&v["byte_length"])?,
         sha256: v["sha256"].as_str()?.into(),
         name: v.get("name").and_then(Value::as_str).map(String::from),
+        record_filter: v
+            .get("record_filter")
+            .and_then(Value::as_str)
+            .map(String::from),
     })
 }
 

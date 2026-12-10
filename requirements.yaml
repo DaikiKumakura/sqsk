@@ -173,6 +173,11 @@
   implementation: [crates/sqsk-profile/src/lib.rs, crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["positions_equal_bedtools_bamtobed: 467 alignments with clips, indels and both strands equal bedtools 2.31.1 bamtobed spans (5' clip adjustment computed in scripts/reference/alignment_positions.py) for both anchors (ADR-0021)", "alignment_position_profile_counts_distinct_positions"]}
+- id: SQSK-BIO-007
+  description: SAM/BAM record filters (duplicates, QC fail, minimum MAPQ, read group), off by default, recorded per source and checked for compatibility
+  implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["filtered_reads_equal_samtools_view_filters: equal to samtools 1.25 view -F 0x600 -q 20 -e '[RG]==\"rg1\"' | fastq", "filtered_positions_equal_bedtools", "record_filters_match_samtools_and_are_recorded (ADR-0022)"]}
 - {id: SQSK-BIO-003, description: "Remaining formats (CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 

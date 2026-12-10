@@ -3,6 +3,7 @@
 ## Unreleased
 - SAM and BAM input (`build` detects them): reads in their original orientation, primary records only, identical to `samtools fastq` (verified against samtools 1.25), so k-mer, read-sequence and read-id sketches of a BAM equal those of its FASTQ.
 - `alignment-position` profile (`--profile alignment-position --anchor five-prime|leftmost`): reference, position and strand of mapped primary alignments; the default anchor is the unclipped 5' end used for duplicate marking. Positions verified against bedtools 2.31.1.
+- SAM/BAM record filters `--exclude-duplicates`, `--exclude-qcfail`, `--min-mapq`, `--read-group` (off by default), recorded per source as `record_filter`; differently filtered sets are not compared or merged.
 
 ## 0.4.0 — 2026-12-10
 - Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).

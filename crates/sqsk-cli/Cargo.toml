@@ -17,6 +17,7 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 serde_json = "1"
 sqsk-core = { path = "../sqsk-core" }
+sqsk-alignment = { path = "../sqsk-alignment" }
 sqsk-format = { path = "../sqsk-format" }
 sqsk-hash = { path = "../sqsk-hash" }
 sqsk-profile = { path = "../sqsk-profile" }

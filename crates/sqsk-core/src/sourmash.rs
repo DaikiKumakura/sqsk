@@ -249,6 +249,7 @@ pub fn from_signature_bytes(raw: &[u8], ksize: Option<usize>) -> Result<SketchSe
         hash: HashAlgorithm::SourmashMurmur64,
         seed,
         record_file_name: false,
+        alignment_filter: Default::default(),
     };
     let mut set = SketchSet::new_empty(&cfg)?;
     set.sketches = sketches;

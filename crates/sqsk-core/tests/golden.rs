@@ -91,6 +91,7 @@ fn golden_containers_stay_readable_and_equal() {
             hash: c.hash,
             seed: c.seed,
             record_file_name: false,
+            alignment_filter: Default::default(),
         };
         let built = SketchSet::build(&cfg, &input).unwrap();
         let path = format!("{root}tests/golden/{}", c.file);

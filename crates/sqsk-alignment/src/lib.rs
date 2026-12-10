@@ -83,6 +83,32 @@ pub struct AlignmentStats {
     pub secondary: u64,
     /// Supplementary records skipped.
     pub supplementary: u64,
+    /// Primary records removed by the [`Filter`].
+    pub excluded: u64,
+}
+
+/// Record filter applied after secondary and supplementary records are
+/// skipped, with the semantics of `samtools view -F 0x400/0x200 -q N -r ID`.
+/// The default keeps every primary record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    /// Drop records flagged as PCR/optical duplicates (0x400).
+    pub exclude_duplicates: bool,
+    /// Drop records failing quality checks (0x200).
+    pub exclude_qcfail: bool,
+    /// Drop records with MAPQ below this (unmapped records have MAPQ 0;
+    /// 255, unavailable, passes as 255).
+    pub min_mapq: u8,
+    /// Keep only records whose RG tag equals this (records without RG are
+    /// dropped).
+    pub read_group: Option<String>,
+}
+
+impl Filter {
+    /// Whether every record passes.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 enum Inner {
@@ -97,6 +123,7 @@ pub struct AlignmentReader {
     header: sam::Header,
     buf: RecordBuf,
     stats: AlignmentStats,
+    filter: Filter,
 }
 
 /// IUPAC complement (as samtools), preserving case.
@@ -144,7 +171,34 @@ impl AlignmentReader {
             header,
             buf: RecordBuf::default(),
             stats: AlignmentStats::default(),
+            filter: Filter::default(),
         })
+    }
+
+    /// Apply a record filter.
+    pub fn with_filter(mut self, filter: Filter) -> Self {
+        self.filter = filter;
+        self
+    }
+
+    /// Whether the current (primary) record is removed by the filter.
+    fn excluded(&mut self) -> bool {
+        let flags = self.buf.flags();
+        let f = &self.filter;
+        let mapq = self.buf.mapping_quality().map_or(255, u8::from);
+        let out = (f.exclude_duplicates && flags.is_duplicate())
+            || (f.exclude_qcfail && flags.is_qc_fail())
+            || mapq < f.min_mapq
+            || f.read_group.as_ref().is_some_and(|rg| {
+                !matches!(
+                    self.buf.data().get(&sam::alignment::record::data::field::Tag::READ_GROUP),
+                    Some(sam::alignment::record_buf::data::field::Value::String(v)) if v.as_slice() == rg.as_bytes()
+                )
+            });
+        if out {
+            self.stats.excluded += 1;
+        }
+        out
     }
 
     /// Container kind.
@@ -189,7 +243,7 @@ impl AlignmentReader {
             self.stats.supplementary += 1;
             return Ok(Some(false));
         }
-        if flags.is_unmapped() {
+        if flags.is_unmapped() || self.excluded() {
             return Ok(Some(false));
         }
         let rec = self.stats.records;
@@ -272,6 +326,9 @@ impl AlignmentReader {
             }
             if flags.is_supplementary() {
                 self.stats.supplementary += 1;
+                continue;
+            }
+            if self.excluded() {
                 continue;
             }
             let name = self.buf.name().map(|n| n.to_vec()).unwrap_or_default();

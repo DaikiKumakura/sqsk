@@ -156,3 +156,71 @@ fn positions_equal_bedtools_bamtobed() {
     }
     assert!(clipped > 20, "fixture exercises clips and reverse strands");
 }
+
+fn bam_bytes() -> Vec<u8> {
+    let raw = std::fs::read(format!("{}input.bam", dir())).unwrap();
+    let mut bam = Vec::new();
+    flate2::read::MultiGzDecoder::new(&raw[..])
+        .read_to_end(&mut bam)
+        .unwrap();
+    bam
+}
+
+fn strict() -> sqsk_alignment::Filter {
+    sqsk_alignment::Filter {
+        exclude_duplicates: true,
+        exclude_qcfail: true,
+        min_mapq: 20,
+        read_group: Some("rg1".into()),
+    }
+}
+
+/// `samtools view -F 0x600 -q 20 -r rg1 | samtools fastq`.
+#[test]
+fn filtered_reads_equal_samtools_view_filters() {
+    let mut r = AlignmentReader::new(Kind::Bam, Box::new(std::io::Cursor::new(bam_bytes())))
+        .unwrap()
+        .with_filter(strict());
+    let f = std::fs::File::open(format!("{}expected_filtered.fastq", dir())).unwrap();
+    let mut want = sqsk_fastx::Reader::new(BufReader::new(f));
+    let (mut g, mut w) = (Record::default(), Record::default());
+    let mut n = 0;
+    while r.next_record(&mut g).unwrap() {
+        assert!(want.next_record(&mut w).unwrap());
+        assert_eq!(g, w);
+        n += 1;
+    }
+    assert!(!want.next_record(&mut w).unwrap());
+    assert_eq!(n, 131);
+    assert!(r.stats().excluded > 0);
+}
+
+#[test]
+fn filtered_positions_equal_bedtools() {
+    let tsv = std::fs::read_to_string(format!("{}expected_positions_filtered.tsv", dir())).unwrap();
+    let mut r = AlignmentReader::new(Kind::Bam, Box::new(std::io::Cursor::new(bam_bytes())))
+        .unwrap()
+        .with_filter(strict());
+    let mut buf = Vec::new();
+    let mut got = Vec::new();
+    while let Some(kept) = r
+        .next_position(sqsk_profile::Anchor::FivePrime, &mut buf)
+        .unwrap()
+    {
+        if kept {
+            got.push(buf.clone());
+        }
+    }
+    let want: Vec<Vec<u8>> = tsv
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let mut e = f[0].as_bytes().to_vec();
+            e.push(0);
+            e.extend_from_slice(&f[2].parse::<i64>().unwrap().to_le_bytes());
+            e.push(f[3].as_bytes()[0]);
+            e
+        })
+        .collect();
+    assert_eq!(got, want);
+}

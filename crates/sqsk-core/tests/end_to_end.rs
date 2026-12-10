@@ -73,6 +73,7 @@ fn cfg() -> BuildConfig {
         hash: sqsk_hash::HashAlgorithm::Xxh3_64,
         seed: 0,
         record_file_name: false,
+        alignment_filter: Default::default(),
     }
 }
 
@@ -319,6 +320,7 @@ fn sourmash_parity() {
             hash: HashAlgorithm::SourmashMurmur64,
             seed: 42,
             record_file_name: false,
+            alignment_filter: Default::default(),
         };
         let set = SketchSet::build(&cfg, &input).unwrap();
         let AnySketch::FracMinHash(mh) = &set.sketches()[0] else {
@@ -441,6 +443,7 @@ fn sourmash_num_minhash_parity() {
             hash: HashAlgorithm::SourmashMurmur64,
             seed: 42,
             record_file_name: false,
+            alignment_filter: Default::default(),
         };
         let build = |recs: &[String], name: &str| {
             SketchSet::build(&cfg, &write_tmp(name, recs.concat().as_bytes())).unwrap()
@@ -509,6 +512,7 @@ fn sourmash_import_of_real_signature() {
         hash: sqsk_hash::HashAlgorithm::SourmashMurmur64,
         seed: 42,
         record_file_name: false,
+        alignment_filter: Default::default(),
     };
     let built = SketchSet::build(&cfg, &format!("{dir}input.fa")).unwrap();
     assert_eq!(imported.sketches(), built.sketches());
@@ -890,4 +894,43 @@ fn alignment_position_profile_counts_distinct_positions() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("needs SAM or BAM"), "{e}");
+}
+
+#[test]
+fn record_filters_match_samtools_and_are_recorded() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    );
+    let filter = sqsk_alignment::Filter {
+        exclude_duplicates: true,
+        exclude_qcfail: true,
+        min_mapq: 20,
+        read_group: Some("rg1".into()),
+    };
+    let mut c = cfg();
+    c.profile = Profile::ReadId {
+        namespace: String::new(),
+        split_mate_suffix: true,
+    };
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    let fq = SketchSet::build(&c, &format!("{dir}expected_filtered.fastq")).unwrap();
+    let all = SketchSet::build(&c, &format!("{dir}input.bam")).unwrap();
+    c.alignment_filter = filter.clone();
+    let bam = SketchSet::build(&c, &format!("{dir}input.bam")).unwrap();
+    assert_eq!(bam.sketches(), fq.sketches());
+    assert_eq!(
+        bam.sources()[0].record_filter.as_deref(),
+        Some("exclude-duplicates,exclude-qcfail,min-mapq=20,read-group=rg1")
+    );
+    let back = SketchSet::from_bytes(&bam.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.sources(), bam.sources());
+    // Differently filtered sets are not compared or merged.
+    let e = bam.compare(&all).unwrap_err().to_string();
+    assert!(e.contains("record filters differ"), "{e}");
+    // A filter on FASTQ input is refused.
+    let e = SketchSet::build(&c, &format!("{dir}expected.fastq"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("only to SAM or BAM"), "{e}");
 }

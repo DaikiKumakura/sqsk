@@ -127,5 +127,11 @@ Each ADR records a consequential decision, its rationale and status.
 - The `alignment-position` profile has an `anchor` parameter recorded in the descriptor and hash domain, so sketches with different anchors are never compared: `five-prime` (default) is the unclipped 5' end used for duplicate marking by Picard and samtools markdup (forward: POS minus leading soft and hard clips; reverse: aligned end plus trailing clips); `leftmost` is SAM POS.
 - Element: reference name, 0x00, 1-based position as 8-byte little-endian, strand byte. Only mapped primary records count; unmapped, secondary and supplementary are filtered; duplicates and QC-fail are kept.
 - Verification: aligned spans from `bedtools bamtobed -cigar` (bioconda, CI); the clip adjustment for the 5' anchor is computed from the CIGAR in the fixture script.
+
+## ADR-0022 — SAM/BAM record filters
+- Status: accepted (owner decision Q29=A, 2026-12-10).
+- No primary record is dropped by default, for every profile. `--exclude-duplicates` (0x400), `--exclude-qcfail` (0x200), `--min-mapq N` (unmapped records have MAPQ 0; 255 passes) and `--read-group ID` drop records after secondary and supplementary ones are skipped; dropped records count as filtered.
+- `--read-group` drops records without an RG tag. This deliberately differs from `samtools view -r`, which keeps them (documented there as subject to change); the reference uses `samtools view -e '[RG]=="ID"'`.
+- The filter is recorded per source as `record_filter` (canonical text). Sets whose sources carry different filters are refused by compare and merge; a filter on FASTA/FASTQ input is an error.
 - Properties: no panic or unbounded allocation on any input; anything that decodes re-encodes to bytes that decode to the same sketch.
 - Release builds keep integer overflow checks on (`[profile.release] overflow-checks = true`); `cargo test --release` uses that profile, so tests now catch overflows. Enabling it found: an overflowing `u8` sum in an ExaLogLog error message (found by the first fuzz run), and intermediate underflows in `d - u + v` (ExaLogLog estimator and martingale) whose wrapped result was nonetheless correct; the UltraLogLog merge now states hash4j's Java shift semantics with `wrapping_shl`. No released estimate changed.
