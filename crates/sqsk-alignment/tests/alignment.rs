@@ -1,0 +1,122 @@
+//! Parity with samtools 1.25: reads from the BAM (written by samtools) and
+//! from the SAM equal `samtools fastq` output record for record.
+
+use sqsk_alignment::{AlignmentReader, Kind, sniff};
+use sqsk_fastx::Record;
+use std::io::{BufReader, Read};
+
+fn dir() -> String {
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    )
+    .to_string()
+}
+
+fn expected() -> Vec<Record> {
+    let f = std::fs::File::open(format!("{}expected.fastq", dir())).unwrap();
+    let mut r = sqsk_fastx::Reader::new(BufReader::new(f));
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while r.next_record(&mut rec).unwrap() {
+        out.push(rec.clone());
+    }
+    out
+}
+
+fn read_all(kind: Kind, bytes: Vec<u8>) -> (Vec<Record>, sqsk_alignment::AlignmentStats) {
+    assert_eq!(sniff(&bytes), Some(kind));
+    let mut r = AlignmentReader::new(kind, Box::new(std::io::Cursor::new(bytes))).unwrap();
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while r.next_record(&mut rec).unwrap() {
+        out.push(rec.clone());
+    }
+    (out, r.stats())
+}
+
+#[test]
+fn bam_reads_equal_samtools_fastq() {
+    let raw = std::fs::read(format!("{}input.bam", dir())).unwrap();
+    let mut bam = Vec::new();
+    flate2::read::MultiGzDecoder::new(&raw[..])
+        .read_to_end(&mut bam)
+        .unwrap();
+    let (got, stats) = read_all(Kind::Bam, bam);
+    let want = expected();
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g, w, "{}", String::from_utf8_lossy(&w.header));
+    }
+    assert!(stats.secondary > 0 && stats.supplementary > 0);
+}
+
+#[test]
+fn sam_reads_equal_samtools_fastq_up_to_case() {
+    let sam = std::fs::read(format!("{}input.sam", dir())).unwrap();
+    let (got, _) = read_all(Kind::Sam, sam);
+    let want = expected();
+    assert_eq!(got.len(), want.len());
+    let mut lower = 0;
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(g.header, w.header);
+        assert_eq!(g.qual, w.qual);
+        // BAM stores upper case only; SAM keeps the input case.
+        assert_eq!(g.seq.to_ascii_uppercase(), w.seq);
+        lower += usize::from(g.seq.iter().any(u8::is_ascii_lowercase));
+    }
+    assert!(lower > 0, "fixture has lower-case bases");
+}
+
+#[test]
+fn missing_seq_on_primary_is_an_error() {
+    let sam = b"@HD\tVN:1.6\n@SQ\tSN:c\tLN:100\nr1\t0\tc\t1\t60\t4M\t*\t0\t0\t*\t*\n".to_vec();
+    let mut r = AlignmentReader::new(
+        Kind::Sam,
+        Box::new(BufReader::new(std::io::Cursor::new(sam))),
+    )
+    .unwrap();
+    let e = r.next_record(&mut Record::default()).unwrap_err();
+    assert!(e.0.contains("without SEQ"), "{e}");
+    assert_eq!(sniff(b">fasta"), None);
+    assert_eq!(sniff(b"@read1\nACGT"), None);
+}
+
+fn drain(kind: Kind, bytes: Vec<u8>) {
+    if let Ok(mut r) = AlignmentReader::new(kind, Box::new(std::io::Cursor::new(bytes))) {
+        let mut rec = Record::default();
+        for _ in 0..10_000 {
+            match r.next_record(&mut rec) {
+                Ok(true) => {}
+                _ => break,
+            }
+        }
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(
+        std::env::var("SQSK_PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(256)))]
+    /// Corrupted BAM or SAM content yields errors, never panics.
+    #[test]
+    fn corrupted_input_never_panics(
+        edits in proptest::collection::vec((0usize..60_000, proptest::prelude::any::<u8>()), 1..20),
+        cut in 0usize..200_000,
+        sam in proptest::prelude::any::<bool>(),
+    ) {
+        let mut bytes = if sam {
+            std::fs::read(format!("{}input.sam", dir())).unwrap()
+        } else {
+            let raw = std::fs::read(format!("{}input.bam", dir())).unwrap();
+            let mut b = Vec::new();
+            flate2::read::MultiGzDecoder::new(&raw[..]).read_to_end(&mut b).unwrap();
+            b
+        };
+        for (i, v) in edits {
+            let n = bytes.len();
+            bytes[i % n] = v;
+        }
+        bytes.truncate(cut.max(4));
+        drain(if sam { Kind::Sam } else { Kind::Bam }, bytes);
+    }
+}

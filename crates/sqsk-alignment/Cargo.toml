@@ -1,0 +1,22 @@
+[package]
+name = "sqsk-alignment"
+description = "SAM/BAM input for SQSK: reads in their original orientation (SAM specification)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sqsk-fastx = { path = "../sqsk-fastx" }
+noodles-sam = "0.95"
+noodles-bam = "0.100"
+
+
+[dev-dependencies]
+proptest = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[lints]
+workspace = true

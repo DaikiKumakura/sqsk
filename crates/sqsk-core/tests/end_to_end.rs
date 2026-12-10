@@ -810,3 +810,41 @@ fn identical_source_merge_still_checks_parameters() {
     assert_eq!(a.observation_overlap(&b), Overlap::Identical);
     assert!(a.merge(&b).is_err());
 }
+
+#[test]
+fn bam_and_samtools_fastq_give_identical_sketches() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    );
+    let profiles = [
+        Profile::DnaKmer {
+            k: 21,
+            canonical: true,
+            u_policy: UPolicy::ToT,
+        },
+        Profile::ReadSequence {
+            u_policy: UPolicy::ToT,
+        },
+        Profile::ReadId {
+            namespace: "lib1".into(),
+            split_mate_suffix: true,
+        },
+    ];
+    for profile in profiles {
+        let mut c = cfg();
+        c.profile = profile.clone();
+        c.sketches = vec![
+            SketchSpec::parse("exact").unwrap(),
+            SketchSpec::parse("hll:12").unwrap(),
+        ];
+        let bam = SketchSet::build(&c, &format!("{dir}input.bam")).unwrap();
+        let sam = SketchSet::build(&c, &format!("{dir}input.sam")).unwrap();
+        let fq = SketchSet::build(&c, &format!("{dir}expected.fastq")).unwrap();
+        assert_eq!(bam.sketches(), fq.sketches(), "{profile:?}");
+        assert_eq!(sam.sketches(), fq.sketches(), "{profile:?}");
+        assert_eq!(bam.stats(), fq.stats());
+        assert_eq!(bam.sources()[0].media_type, "application/x-bam");
+        assert_eq!(sam.sources()[0].media_type, "text/x-sam");
+    }
+}

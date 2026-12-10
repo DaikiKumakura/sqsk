@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- SAM and BAM input (`build` detects them): reads in their original orientation, primary records only, identical to `samtools fastq` (verified against samtools 1.25), so k-mer, read-sequence and read-id sketches of a BAM equal those of its FASTQ.
+
 ## 0.4.0 — 2026-12-10
 - Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).
 - SpaceSaving heavy hitters (`spacesaving[:capacity]`, block 0x0303; default 1024) and the `top` command; `frequency` also reports SpaceSaving bounds. Counters are identical to stream-lib 2.9.8 `StreamSummary`; merge follows parallel SpaceSaving.

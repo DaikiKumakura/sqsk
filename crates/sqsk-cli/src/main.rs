@@ -58,7 +58,7 @@ impl From<CodecName> for Codec {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Sketch a FASTA/FASTQ file (plain, gzip, BGZF or zstd; `-` for stdin).
+    /// Sketch a FASTA/FASTQ/SAM/BAM file (plain, gzip, BGZF or zstd; `-` for stdin).
     Build {
         /// Input file or `-`.
         input: String,

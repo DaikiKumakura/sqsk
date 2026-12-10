@@ -731,22 +731,31 @@ impl SketchSet {
 
     /// Stream a FASTA/FASTQ input (path or `-`) into the sketches.
     pub fn build(cfg: &BuildConfig, path: &str) -> Result<Self, Error> {
-        let input = sqsk_io::open(path).map_err(|e| Error::Input(format!("{path}: {e}")))?;
+        let mut input = sqsk_io::open(path).map_err(|e| Error::Input(format!("{path}: {e}")))?;
         let mut set = Self::new(cfg)?;
         let compression = input.compression;
         let digest = input.digest.clone();
-        let mut reader = sqsk_fastx::Reader::new(input.reader);
         let mut rec = sqsk_fastx::Record::default();
         let mut buf = Vec::new();
-        while reader
-            .next_record(&mut rec)
-            .map_err(|e| Error::Input(format!("{path}: {e}")))?
-        {
-            set.add_record(&rec, &mut buf)?;
-        }
-        let media_type = reader
-            .format()
-            .map_or("application/octet-stream", |f| f.media_type());
+        let in_err = |e: &dyn std::fmt::Display| Error::Input(format!("{path}: {e}"));
+        let head = input.reader.fill_buf().map_err(|e| in_err(&e))?;
+        let media_type = if let Some(kind) = sqsk_alignment::sniff(head) {
+            // SAM/BAM: reads in their original orientation (sqsk-alignment).
+            let mut reader =
+                sqsk_alignment::AlignmentReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
+            while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
+                set.add_record(&rec, &mut buf)?;
+            }
+            kind.media_type()
+        } else {
+            let mut reader = sqsk_fastx::Reader::new(input.reader);
+            while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
+                set.add_record(&rec, &mut buf)?;
+            }
+            reader
+                .format()
+                .map_or("application/octet-stream", |f| f.media_type())
+        };
         let name = (cfg.record_file_name && path != "-")
             .then(|| {
                 std::path::Path::new(path)

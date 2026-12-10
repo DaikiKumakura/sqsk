@@ -1,0 +1,1 @@
+{"reference":"samtools","version":"1.25","generator":"scripts/reference/gen_alignment_vectors.sh","command":"samtools fastq input.bam"}

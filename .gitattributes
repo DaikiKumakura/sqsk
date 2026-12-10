@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.json text eol=lf
 *.sqsk binary
+*.bam binary
+*.sam -text
+*.fastq -text

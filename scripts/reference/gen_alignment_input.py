@@ -65,4 +65,4 @@ for i in range(30):  # unmapped
     s = "".join(r.choice("ACGT") for _ in range(n))
     rec("unmapped%03d" % i, 0x4, 0, "*", s, qual(n))
 
-sys.stdout.write("\n".join(out) + "\n")
+sys.stdout.buffer.write(("\n".join(out) + "\n").encode("ascii"))

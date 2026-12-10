@@ -115,5 +115,11 @@ Each ADR records a consequential decision, its rationale and status.
 - The CLI no longer rejects merging a file with itself: it is idempotent.
 - ProbMinHash never merges; for disjoint inputs `--drop-additive` drops it and sums the rest. A merge of identical sources still checks that the sketch parameters are compatible.
 - Remaining section 20 items (dataset/shard identifiers independent of bytes, logical digests, transformation IDs, accessions, redaction, deterministic-build mode) are not implemented yet.
+
+## ADR-0020 — Genomic formats: bioconda references in CI; SAM/BAM as reads
+- Status: accepted (owner decisions Q26=A, Q27=A, 2026-12-10).
+- samtools, bcftools and bedtools (pinned versions from bioconda) are the references for SAM/BAM, VCF/BCF and BED/GFF. They run only in GitHub Actions (`.github/workflows/reference-bioconda.yml`, micromamba); manual runs upload the fixtures, every push regenerates and compares them. They are not installed in the development environment (not available for Windows).
+- SAM/BAM are parsed with noodles. As read input, a SAM/BAM file yields exactly what `samtools fastq` (1.25, defaults) writes: secondary and supplementary records skipped, reverse-strand reads reverse-complemented with reversed qualities, `/1` `/2` appended when exactly one of READ1/READ2 is set; unmapped, duplicate and QC-fail reads kept. So a read-id, read-sequence or k-mer sketch of a BAM equals that of its FASTQ. A primary record without SEQ is an error. BAM input is upper case (BAM cannot store case).
+- Configurable flag filters (duplicates, QC fail, MAPQ, read groups) and the alignment-record, alignment-position and fragment profiles come next; CRAM needs reference validation and follows.
 - Properties: no panic or unbounded allocation on any input; anything that decodes re-encodes to bytes that decode to the same sketch.
 - Release builds keep integer overflow checks on (`[profile.release] overflow-checks = true`); `cargo test --release` uses that profile, so tests now catch overflows. Enabling it found: an overflowing `u8` sum in an ExaLogLog error message (found by the first fuzz run), and intermediate underflows in `d - u + v` (ExaLogLog estimator and martingale) whose wrapped result was nonetheless correct; the UltraLogLog merge now states hash4j's Java shift semantics with `wrapping_shl`. No released estimate changed.

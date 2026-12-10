@@ -163,7 +163,12 @@
   implementation: [crates/sqsk-profile/src/lib.rs]
   tests: [crates/sqsk-profile/tests/profiles.rs]
   verification: {status: verified, evidence: ["canonical_is_strand_invariant", "filtered_plus_emitted_equals_windows", "descriptors_complete_and_domains_distinct"]}
-- {id: SQSK-BIO-003, description: "Remaining formats (SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
+- id: SQSK-BIO-005
+  description: SAM/BAM input as reads in original orientation (secondary/supplementary skipped, reverse strand restored, mate suffix), consistent with FASTQ (MEMO 8.4)
+  implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["bam_reads_equal_samtools_fastq: every read identical to samtools 1.25 fastq of a BAM written by samtools (ADR-0020)", "sam_reads_equal_samtools_fastq_up_to_case", "bam_and_samtools_fastq_give_identical_sketches for dna-kmer, read-sequence and read-id", "missing_seq_on_primary_is_an_error", "corrupted_input_never_panics"]}
+- {id: SQSK-BIO-003, description: "Remaining formats (CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 
 - id: SQSK-CLI-001
