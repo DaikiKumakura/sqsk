@@ -1185,6 +1185,7 @@ dependencies = [
  "sqsk-hllpp",
  "sqsk-hyperloglog",
  "sqsk-io",
+ "sqsk-probminhash",
  "sqsk-profile",
  "sqsk-setsketch",
  "sqsk-spacesaving",
@@ -1291,6 +1292,16 @@ dependencies = [
  "flate2",
  "ruzstd",
  "sqsk-hash",
+]
+
+[[package]]
+name = "sqsk-probminhash"
+version = "0.3.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-hash",
+ "sqsk-types",
 ]
 
 [[package]]

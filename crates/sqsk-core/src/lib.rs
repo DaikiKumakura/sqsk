@@ -21,6 +21,7 @@ use sqsk_fracminhash::FracMinHash;
 use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hllpp::HyperLogLogPlusPlus;
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_probminhash::ProbMinHash;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
 use sqsk_spacesaving::SpaceSaving;
@@ -97,6 +98,8 @@ pub enum AnySketch {
     CountMin(CountMin),
     /// SpaceSaving heavy hitters.
     SpaceSaving(SpaceSaving),
+    /// ProbMinHash (probability Jaccard of weighted sets).
+    ProbMinHash(ProbMinHash),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -129,6 +132,11 @@ pub enum SketchSpec {
         /// Buckets per row.
         buckets: u32,
     },
+    /// ProbMinHash with `m` components.
+    ProbMinHash {
+        /// Number of components.
+        m: u32,
+    },
     /// SpaceSaving keeping `capacity` counters.
     SpaceSaving {
         /// Number of counters.
@@ -153,7 +161,7 @@ pub enum SketchSpec {
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `spacesaving[:capacity]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `spacesaving[:capacity]`, `pmh[:m]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -238,6 +246,12 @@ impl SketchSpec {
                     buckets: b,
                 })
             }
+            "pmh" | "probminhash" => {
+                let v = nums(1)?;
+                let m = v.first().copied().unwrap_or(1024);
+                ProbMinHash::new(m)?;
+                Ok(Self::ProbMinHash { m })
+            }
             "spacesaving" => {
                 let v = nums(1)?;
                 let c = v.first().copied().unwrap_or(1024);
@@ -277,7 +291,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, cms, spacesaving, theta, exact)"
+                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, cms, spacesaving, pmh, theta, exact)"
             ))),
         }
     }
@@ -303,6 +317,9 @@ impl SketchSpec {
             Self::CountMin { hashes, buckets } => AnySketch::CountMin(
                 CountMin::new(hashes, buckets, COUNT_MIN_SEED).expect("validated"),
             ),
+            Self::ProbMinHash { m } => {
+                AnySketch::ProbMinHash(ProbMinHash::new(m).expect("validated"))
+            }
             Self::SpaceSaving { capacity } => {
                 AnySketch::SpaceSaving(SpaceSaving::new(capacity).expect("validated"))
             }
@@ -334,6 +351,7 @@ impl AnySketch {
             Self::SetSketch(s) => sqsk_types::Sketch::algorithm(s),
             Self::CountMin(_) => "count-min",
             Self::SpaceSaving(_) => "space-saving",
+            Self::ProbMinHash(_) => "probminhash",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -351,6 +369,7 @@ impl AnySketch {
             Self::SetSketch(s) => s.add(h),
             Self::CountMin(s) => s.update(h, 1),
             Self::SpaceSaving(s) => s.update(h, 1),
+            Self::ProbMinHash(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -366,6 +385,9 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(s) => s.estimate_cardinality(),
             Self::BottomK(s) => s.estimate_cardinality(),
             Self::SetSketch(s) => s.estimate_cardinality(),
+            Self::ProbMinHash(s) => {
+                Estimate::exact(s.signature().distinct as f64, "probminhash-exact-distinct")
+            }
             Self::SpaceSaving(_) => Estimate {
                 value: None,
                 status: sqsk_types::EstimateStatus::NotApplicable,
@@ -426,6 +448,10 @@ impl AnySketch {
                 json!({"hashes": s.hashes(), "buckets": s.buckets(), "seed": u64_value(s.seed()),
                                         "reference": "Apache DataSketches Java 9.1.0 semantics"})
             }
+            Self::ProbMinHash(s) => {
+                json!({"m": s.m(), "similarity": "probability Jaccard J_P (scale-invariant)",
+                                           "weights": "exact element multiplicities", "merge": "unsupported"})
+            }
             Self::SpaceSaving(s) => {
                 json!({"capacity": s.capacity(), "reference": "stream-lib 2.9.8 StreamSummary semantics"})
             }
@@ -445,6 +471,7 @@ impl AnySketch {
             Self::BottomK(_) => block_type::BOTTOM_K,
             Self::CountMin(_) => block_type::COUNT_MIN,
             Self::SpaceSaving(_) => block_type::SPACE_SAVING,
+            Self::ProbMinHash(_) => block_type::PROBMINHASH,
             Self::SetSketch(s) => match s.variant() {
                 SetSketchVariant::One => block_type::SETSKETCH1,
                 SetSketchVariant::Two => block_type::SETSKETCH2,
@@ -466,6 +493,7 @@ impl AnySketch {
             Self::SetSketch(s) => payload::encode_setsketch(s),
             Self::CountMin(s) => payload::encode_countmin(s),
             Self::SpaceSaving(s) => payload::encode_spacesaving(s),
+            Self::ProbMinHash(s) => payload::encode_probminhash(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -484,6 +512,7 @@ impl AnySketch {
             block_type::BOTTOM_K => Self::BottomK(payload::decode_bottomk(b)?),
             block_type::COUNT_MIN => Self::CountMin(payload::decode_countmin(b)?),
             block_type::SPACE_SAVING => Self::SpaceSaving(payload::decode_spacesaving(b)?),
+            block_type::PROBMINHASH => Self::ProbMinHash(payload::decode_probminhash(b)?),
             block_type::SETSKETCH1 => {
                 Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::One)?)
             }
@@ -507,6 +536,7 @@ impl AnySketch {
             (Self::SetSketch(a), Self::SetSketch(b)) => a.merge(b)?,
             (Self::CountMin(a), Self::CountMin(b)) => a.merge(b)?,
             (Self::SpaceSaving(a), Self::SpaceSaving(b)) => a.merge(b)?,
+            (Self::ProbMinHash(a), Self::ProbMinHash(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -907,6 +937,13 @@ impl SketchSet {
                                "intersection_estimate": i, "jaccard": r.jaccard,
                                "containment_a_in_b": c(r.n_a), "containment_b_in_a": c(r.n_b)})
                     }
+                    (AnySketch::ProbMinHash(x), AnySketch::ProbMinHash(y)) => {
+                        let r = x.jaccard(y)?;
+                        json!({"algorithm": a.algorithm(), "status": "probminhash-estimate", "m": x.m(),
+                               "probability_jaccard": r.map(|v| v.0), "standard_error": r.map(|v| v.1),
+                               "jaccard": Value::Null, "containment_a_in_b": Value::Null,
+                               "containment_b_in_a": Value::Null})
+                    }
                     (AnySketch::BottomK(x), AnySketch::BottomK(y)) => {
                         json!({"algorithm": a.algorithm(), "status": "bottom-k-estimate", "k": x.k(),
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": Value::Null,
@@ -1194,6 +1231,7 @@ impl SketchSet {
                     | block_type::SETSKETCH2
                     | block_type::COUNT_MIN
                     | block_type::SPACE_SAVING
+                    | block_type::PROBMINHASH
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {

@@ -121,7 +121,11 @@
   implementation: [crates/sqsk-spacesaving/src/lib.rs, crates/sqsk-core/src/payload.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-spacesaving/tests/spacesaving.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["stream_lib_parity: counters, order, counts and errors identical to stream-lib 2.9.8 StreamSummary for 7 configurations (capacity 1-1000, weights 1-5) (ADR-0016)", "guarantees_hold_for_single_and_merged_sketches: count - error <= f <= count and overestimate <= N/k, also after 4 merges and further updates (merge not in stream-lib)", "invalid_parts_are_rejected"]}
-- {id: SQSK-ALG-PMH-001, description: ProbMinHash, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-PMH-001
+  description: ProbMinHash (probability Jaccard J_P of exactly aggregated element weights); merge rejected
+  implementation: [crates/sqsk-probminhash/src/lib.rs, crates/sqsk-core/src/payload.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-probminhash/tests/probminhash.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["no usable official reference (author's code unlicensed); implemented from Ertl 2020 and verified statistically (ADR-0018)", "estimates_match_exact_probability_jaccard: 300 replicates, m = 256, mean within 4 SE of exact J_P, variance ratio 0.75-1.33 of J(1-J)/m, 95% coverage > 0.91", "optimised_signature_equals_naive_definition (m = 1, 7, 64)", "scale_invariant_and_deterministic", "portable_ln_is_accurate", "probminhash_compare_is_depth_invariant_and_merge_is_rejected"]}
 
 - id: SQSK-FMT-001
   description: Container with 32-byte header, canonical JSON metadata, 40-byte directory, CRC32C, SHA-256 footer

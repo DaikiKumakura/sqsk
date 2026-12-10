@@ -79,8 +79,24 @@ fn produced_metadata_matches_schema() {
         &fasta,
     )
     .unwrap();
+    // ProbMinHash cannot be merged, so it is validated on its own build.
+    let pmh = SketchSet::build(
+        &cfg(
+            &["pmh:16", "exact"],
+            Profile::DnaKmer {
+                k: 21,
+                canonical: true,
+                u_policy: UPolicy::ToT,
+            },
+            sqsk_hash::HashAlgorithm::Xxh3_64,
+            0,
+        ),
+        &fasta,
+    )
+    .unwrap();
     for (name, set) in [
         ("build", &a),
+        ("probminhash", &pmh),
         ("merge", &merged),
         ("intersect", &derived),
         ("import", &imported),

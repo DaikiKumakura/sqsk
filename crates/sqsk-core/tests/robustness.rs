@@ -30,6 +30,7 @@ fn valid() -> &'static Valid {
             "ss2:16",
             "cms:2,8",
             "spacesaving:4",
+            "pmh:4",
             "exact:100000",
         ];
         let cfg = BuildConfig {

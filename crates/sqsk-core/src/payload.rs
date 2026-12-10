@@ -8,6 +8,7 @@ use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
 use sqsk_hllpp::{HyperLogLogPlusPlus, Repr as HllppRepr};
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_probminhash::{ProbMinHash, Signature};
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
 use sqsk_spacesaving::{Counter, SpaceSaving};
 use sqsk_theta::ThetaSketch;
@@ -363,6 +364,42 @@ pub fn decode_setsketch(b: &[u8], variant: SetSketchVariant) -> Result<SetSketch
     let regs: Vec<u16> = (0..m).map(|_| c.u16()).collect::<Result<_, _>>()?;
     c.finish()?;
     SetSketch::from_registers(variant, SetSketchParams { m, b: pb, a: pa, q }, &regs)
+}
+
+/// ProbMinHash: `u16 wire | u32 m | u64 distinct | u64 total weight |
+/// m x u64 element hashes` (all zero when empty).
+pub fn encode_probminhash(s: &ProbMinHash) -> Vec<u8> {
+    let sig = s.signature();
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&s.m().to_le_bytes());
+    out.extend_from_slice(&sig.distinct.to_le_bytes());
+    out.extend_from_slice(&sig.total_weight.to_le_bytes());
+    for c in sig.components {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out
+}
+
+/// Decode [`encode_probminhash`].
+pub fn decode_probminhash(b: &[u8]) -> Result<ProbMinHash, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let m = c.u32()?;
+    let distinct = c.u64()?;
+    let total_weight = c.u64()?;
+    if m as usize > b.len() / 8 {
+        return Err(bad("ProbMinHash component count exceeds payload"));
+    }
+    let components = (0..m).map(|_| c.u64()).collect::<Result<Vec<_>, _>>()?;
+    c.finish()?;
+    ProbMinHash::from_signature(
+        m,
+        Signature {
+            distinct,
+            total_weight,
+            components,
+        },
+    )
 }
 
 /// SpaceSaving: `u16 wire | u32 capacity | u64 total | u32 n | n x (u64 item,

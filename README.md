@@ -44,6 +44,8 @@ without reopening the source data.
   `frequency` command; estimates identical to Apache DataSketches Java.
 - **SpaceSaving** heavy hitters (`--sketch spacesaving[:capacity]`) with the
   `top` command; counters identical to stream-lib.
+- **ProbMinHash** (`--sketch pmh[:m]`): probability Jaccard of k-mer
+  abundance profiles in `compare`, independent of sequencing depth.
 - **Frequency spectrum** (`spectrum`) from FracMinHash with abundances:
   singletons, doubletons, histogram, richness, moments, saturation.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.

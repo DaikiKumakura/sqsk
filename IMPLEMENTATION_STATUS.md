@@ -21,7 +21,8 @@ exists in the current release. The machine-readable matrix with evidence is
 | Count-Min | complete (`cms`, `frequency` command; DataSketches Java 9.1.0 parity) | DataSketches binary format interop |
 | SpaceSaving | complete (`spacesaving`, `top` command; stream-lib parity; parallel merge) | — |
 | Sampled frequency spectrum | complete (`spectrum` command on `fmh-abund`; fixed threshold; sourmash sample parity, statistical verification) | adaptive sampling; provenance-aware merge with the DAG |
-| ProbMinHash, provenance DAG | not implemented | 0.4 |
+| ProbMinHash | complete (`pmh`, probability Jaccard in `compare`; from the paper, statistical verification; merge rejected) | weighted Jaccard `sum min / sum max` (BagMinHash-type) if needed |
+| Provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | — (JSON Schema `spec/metadata.schema.json`, golden files `tests/golden/`, fuzzing `fuzz/`) |
 | Input formats | FASTA, FASTQ (plain, gzip, BGZF, zstd, stdin) | SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow, bzip2, xz 0.5 |
 | Profiles | dna-kmer, read-sequence, read-id, sourmash-dna | remaining section 8.1 profiles 0.5 |

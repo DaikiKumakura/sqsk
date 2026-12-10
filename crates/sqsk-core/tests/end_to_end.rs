@@ -690,3 +690,29 @@ fn count_min_frequency_never_underestimates_and_survives_roundtrip() {
     assert_eq!(e.value, None);
     assert_eq!(e.status, sqsk_types::EstimateStatus::NotApplicable);
 }
+
+#[test]
+fn probminhash_compare_is_depth_invariant_and_merge_is_rejected() {
+    let fasta = random_fasta(21, 30, 400);
+    let doubled = format!("{fasta}{fasta}");
+    let other = random_fasta(22, 30, 400);
+    let mut c = cfg();
+    c.sketches = vec![SketchSpec::parse("pmh:256").unwrap()];
+    let build =
+        |name: &str, data: &str| SketchSet::build(&c, &write_tmp(name, data.as_bytes())).unwrap();
+    let (a, a2, b) = (
+        build("p1.fa", &fasta),
+        build("p2.fa", &doubled),
+        build("p3.fa", &other),
+    );
+    let j = |x: &SketchSet, y: &SketchSet| x.compare(y).unwrap()[0]["probability_jaccard"].as_f64();
+    assert_eq!(j(&a, &a2), Some(1.0));
+    assert!(j(&a, &b).unwrap() < 0.05);
+    // Exact distinct count; decoding keeps the signature.
+    let truth = canonical_kmers(&fasta, 21).len() as f64;
+    assert_eq!(a.sketches()[0].estimate().value, Some(truth));
+    let back = SketchSet::from_bytes(&a.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(j(&back, &a2), Some(1.0));
+    let mut m = a.clone();
+    assert!(m.merge(&b).is_err());
+}
