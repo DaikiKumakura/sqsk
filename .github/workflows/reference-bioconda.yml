@@ -1,0 +1,34 @@
+name: reference-bioconda
+
+# Fixtures whose references are bioconda tools (samtools, later bcftools and
+# bedtools), which exist only inside this job. Manual runs upload the
+# regenerated files; every push regenerates and compares them.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  alignment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: ref
+          create-args: >-
+            -c conda-forge -c bioconda
+            samtools=1.25 python=3.12
+      - name: Regenerate
+        shell: micromamba-shell {0}
+        run: bash scripts/reference/gen_alignment_vectors.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alignment-fixture
+          path: tests/reference-parity/alignment/
+      - name: Compare with the committed fixture
+        if: github.event_name != 'workflow_dispatch'
+        run: git diff --exit-code tests/reference-parity/alignment
