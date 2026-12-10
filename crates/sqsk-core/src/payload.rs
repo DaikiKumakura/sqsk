@@ -9,6 +9,7 @@ use sqsk_fracminhash::FracMinHash;
 use sqsk_hllpp::{HyperLogLogPlusPlus, Repr as HllppRepr};
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
+use sqsk_spacesaving::{Counter, SpaceSaving};
 use sqsk_theta::ThetaSketch;
 use sqsk_types::SketchError;
 use sqsk_ultraloglog::UltraLogLog;
@@ -362,6 +363,44 @@ pub fn decode_setsketch(b: &[u8], variant: SetSketchVariant) -> Result<SetSketch
     let regs: Vec<u16> = (0..m).map(|_| c.u16()).collect::<Result<_, _>>()?;
     c.finish()?;
     SetSketch::from_registers(variant, SetSketchParams { m, b: pb, a: pa, q }, &regs)
+}
+
+/// SpaceSaving: `u16 wire | u32 capacity | u64 total | u32 n | n x (u64 item,
+/// u64 count, u64 error)` in internal order (ascending count, then arrival).
+pub fn encode_spacesaving(s: &SpaceSaving) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&s.capacity().to_le_bytes());
+    out.extend_from_slice(&s.total_weight().to_le_bytes());
+    let cs = s.internal_order();
+    out.extend_from_slice(&(cs.len() as u32).to_le_bytes());
+    for c in cs {
+        for v in [c.item, c.count, c.error] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Decode [`encode_spacesaving`].
+pub fn decode_spacesaving(b: &[u8]) -> Result<SpaceSaving, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let capacity = c.u32()?;
+    let total = c.u64()?;
+    let n = c.u32()? as usize;
+    if n > b.len() / 24 {
+        return Err(bad("SpaceSaving counter count exceeds payload"));
+    }
+    let mut cs = Vec::with_capacity(n);
+    for _ in 0..n {
+        cs.push(Counter {
+            item: c.u64()?,
+            count: c.u64()?,
+            error: c.u64()?,
+        });
+    }
+    c.finish()?;
+    SpaceSaving::from_parts(capacity, total, &cs)
 }
 
 /// Count-Min: `u16 wire | u8 hashes | u32 buckets | u64 seed | u64 total |

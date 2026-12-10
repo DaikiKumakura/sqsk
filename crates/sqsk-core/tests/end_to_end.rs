@@ -629,6 +629,7 @@ fn count_min_frequency_never_underestimates_and_survives_roundtrip() {
     let mut c = cfg();
     c.sketches = vec![
         SketchSpec::parse("cms:4,4096").unwrap(),
+        SketchSpec::parse("spacesaving:64").unwrap(),
         SketchSpec::parse("exact").unwrap(),
     ];
     let set = SketchSet::build(&c, &path).unwrap();
@@ -645,6 +646,10 @@ fn count_min_frequency_never_underestimates_and_survives_roundtrip() {
         assert!(est >= n, "{kmer}: {est} < {n}");
         assert!(cm["upper_bound"].as_u64().unwrap() >= est);
         assert_eq!(r[0]["present_exact"], true);
+        let ss = &r[0]["space_saving"];
+        assert!(
+            ss["lower_bound"].as_u64().unwrap() <= n && n <= ss["upper_bound"].as_u64().unwrap()
+        );
         exact_hits += u64::from(est == n);
     }
     // 4 x 4096 counters for a few hundred distinct k-mers: almost all exact.
@@ -653,6 +658,13 @@ fn count_min_frequency_never_underestimates_and_survives_roundtrip() {
         "{exact_hits} / {}",
         truth.len()
     );
+    // SpaceSaving: the heavy hitters listed by `top` are within N/k.
+    let top = again.top(10).unwrap();
+    let counters = top["counters"].as_array().unwrap();
+    assert_eq!(counters.len(), 10);
+    let max_true = *truth.values().max().unwrap();
+    assert!(counters[0]["count"].as_u64().unwrap() >= max_true);
+    assert!(counters[0]["count"].as_u64().unwrap() - max_true <= total / 64);
     // Count-Min reports no distinct count.
     let e = set.sketches()[0].estimate();
     assert_eq!(e.value, None);

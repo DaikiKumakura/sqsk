@@ -48,7 +48,7 @@
         "properties": {
           "algorithm": {
             "enum": ["exaloglog", "hyperloglog", "ultraloglog", "hyperloglogplusplus", "theta", "fracminhash",
-                     "bottom-k", "setsketch1", "setsketch2", "count-min", "exact-small-set"]
+                     "bottom-k", "setsketch1", "setsketch2", "count-min", "space-saving", "exact-small-set"]
           },
           "block_index": {"type": "integer", "minimum": 0},
           "profile_index": {"type": "integer", "minimum": 0},

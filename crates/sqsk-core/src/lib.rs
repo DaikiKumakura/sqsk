@@ -23,6 +23,7 @@ use sqsk_hllpp::HyperLogLogPlusPlus;
 use sqsk_hyperloglog::HyperLogLog;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
+use sqsk_spacesaving::SpaceSaving;
 use sqsk_theta::ThetaSketch;
 use sqsk_types::{Cardinality, Estimate, Mergeable};
 use sqsk_ultraloglog::UltraLogLog;
@@ -94,6 +95,8 @@ pub enum AnySketch {
     SetSketch(SetSketch),
     /// Count-Min frequency sketch.
     CountMin(CountMin),
+    /// SpaceSaving heavy hitters.
+    SpaceSaving(SpaceSaving),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -126,6 +129,11 @@ pub enum SketchSpec {
         /// Buckets per row.
         buckets: u32,
     },
+    /// SpaceSaving keeping `capacity` counters.
+    SpaceSaving {
+        /// Number of counters.
+        capacity: u32,
+    },
     /// Bottom-k with size `k` and abundance tracking.
     BottomK {
         /// Number of hashes kept.
@@ -145,7 +153,7 @@ pub enum SketchSpec {
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `spacesaving[:capacity]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -230,6 +238,12 @@ impl SketchSpec {
                     buckets: b,
                 })
             }
+            "spacesaving" => {
+                let v = nums(1)?;
+                let c = v.first().copied().unwrap_or(1024);
+                SpaceSaving::new(c)?;
+                Ok(Self::SpaceSaving { capacity: c })
+            }
             "ss1" | "ss2" => {
                 let v = nums(1)?;
                 let m = if v.is_empty() { 4096 } else { v[0] };
@@ -263,7 +277,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, cms, theta, exact)"
+                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, cms, spacesaving, theta, exact)"
             ))),
         }
     }
@@ -289,6 +303,9 @@ impl SketchSpec {
             Self::CountMin { hashes, buckets } => AnySketch::CountMin(
                 CountMin::new(hashes, buckets, COUNT_MIN_SEED).expect("validated"),
             ),
+            Self::SpaceSaving { capacity } => {
+                AnySketch::SpaceSaving(SpaceSaving::new(capacity).expect("validated"))
+            }
             Self::BottomK { k, abundance } => {
                 AnySketch::BottomK(BottomK::new(k as usize, abundance).expect("validated"))
             }
@@ -316,6 +333,7 @@ impl AnySketch {
             Self::BottomK(_) => "bottom-k",
             Self::SetSketch(s) => sqsk_types::Sketch::algorithm(s),
             Self::CountMin(_) => "count-min",
+            Self::SpaceSaving(_) => "space-saving",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -332,6 +350,7 @@ impl AnySketch {
             Self::BottomK(s) => s.add(h),
             Self::SetSketch(s) => s.add(h),
             Self::CountMin(s) => s.update(h, 1),
+            Self::SpaceSaving(s) => s.update(h, 1),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -347,6 +366,14 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(s) => s.estimate_cardinality(),
             Self::BottomK(s) => s.estimate_cardinality(),
             Self::SetSketch(s) => s.estimate_cardinality(),
+            Self::SpaceSaving(_) => Estimate {
+                value: None,
+                status: sqsk_types::EstimateStatus::NotApplicable,
+                estimator: "space-saving-frequency-only",
+                estimator_version: 1,
+                uncertainty: None,
+                iterations: None,
+            },
             Self::CountMin(_) => Estimate {
                 value: None,
                 status: sqsk_types::EstimateStatus::NotApplicable,
@@ -399,6 +426,9 @@ impl AnySketch {
                 json!({"hashes": s.hashes(), "buckets": s.buckets(), "seed": u64_value(s.seed()),
                                         "reference": "Apache DataSketches Java 9.1.0 semantics"})
             }
+            Self::SpaceSaving(s) => {
+                json!({"capacity": s.capacity(), "reference": "stream-lib 2.9.8 StreamSummary semantics"})
+            }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -414,6 +444,7 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(_) => block_type::HYPERLOGLOG_PLUS_PLUS,
             Self::BottomK(_) => block_type::BOTTOM_K,
             Self::CountMin(_) => block_type::COUNT_MIN,
+            Self::SpaceSaving(_) => block_type::SPACE_SAVING,
             Self::SetSketch(s) => match s.variant() {
                 SetSketchVariant::One => block_type::SETSKETCH1,
                 SetSketchVariant::Two => block_type::SETSKETCH2,
@@ -434,6 +465,7 @@ impl AnySketch {
             Self::BottomK(s) => payload::encode_bottomk(s),
             Self::SetSketch(s) => payload::encode_setsketch(s),
             Self::CountMin(s) => payload::encode_countmin(s),
+            Self::SpaceSaving(s) => payload::encode_spacesaving(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -451,6 +483,7 @@ impl AnySketch {
             }
             block_type::BOTTOM_K => Self::BottomK(payload::decode_bottomk(b)?),
             block_type::COUNT_MIN => Self::CountMin(payload::decode_countmin(b)?),
+            block_type::SPACE_SAVING => Self::SpaceSaving(payload::decode_spacesaving(b)?),
             block_type::SETSKETCH1 => {
                 Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::One)?)
             }
@@ -473,6 +506,7 @@ impl AnySketch {
             (Self::BottomK(a), Self::BottomK(b)) => a.merge(b)?,
             (Self::SetSketch(a), Self::SetSketch(b)) => a.merge(b)?,
             (Self::CountMin(a), Self::CountMin(b)) => a.merge(b)?,
+            (Self::SpaceSaving(a), Self::SpaceSaving(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -653,6 +687,21 @@ impl SketchSet {
             .map_err(|e| Error::Input(e.0))
     }
 
+    /// Heavy hitters of the SpaceSaving sketch: at most `n` counters from the
+    /// largest count down, as JSON (`None` without a SpaceSaving sketch).
+    pub fn top(&self, n: usize) -> Option<Value> {
+        self.sketches.iter().find_map(|s| match s {
+            AnySketch::SpaceSaving(x) => Some(json!({
+                "capacity": x.capacity(),
+                "total_weight": x.total_weight(),
+                "absent_upper_bound": x.absent_upper_bound(),
+                "counters": x.top().iter().take(n).map(|c| json!({
+                    "hash": u64_value(c.item), "count": c.count, "lower_bound": c.count - c.error})).collect::<Vec<_>>(),
+            })),
+            _ => None,
+        })
+    }
+
     /// Frequencies of the elements of `seq` (e.g. one k-mer) in this set:
     /// for each element in order, Count-Min estimates and upper bounds and,
     /// when an exact set is present, its membership.
@@ -678,6 +727,10 @@ impl SketchSet {
                         AnySketch::CountMin(c) => {
                             v["count_min"] = json!({"estimate": c.estimate(h), "upper_bound": c.upper_bound(h),
                                                     "confidence": c.confidence()});
+                        }
+                        AnySketch::SpaceSaving(x) => {
+                            let (lower, upper) = x.bounds(h);
+                            v["space_saving"] = json!({"lower_bound": lower, "upper_bound": upper});
                         }
                         AnySketch::ExactSmallSet(x) if !x.overflowed() => {
                             v["present_exact"] = json!(x.hashes().any(|y| y == h));
@@ -1111,6 +1164,7 @@ impl SketchSet {
                     | block_type::SETSKETCH1
                     | block_type::SETSKETCH2
                     | block_type::COUNT_MIN
+                    | block_type::SPACE_SAVING
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {

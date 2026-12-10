@@ -42,6 +42,8 @@ without reopening the source data.
   Jaccard estimation in `compare`, implemented from the paper.
 - **Count-Min** frequency sketch (`--sketch cms[:hashes,buckets]`) with the
   `frequency` command; estimates identical to Apache DataSketches Java.
+- **SpaceSaving** heavy hitters (`--sketch spacesaving[:capacity]`) with the
+  `top` command; counters identical to stream-lib.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,

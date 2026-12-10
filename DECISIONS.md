@@ -86,5 +86,12 @@ Each ADR records a consequential decision, its rationale and status.
 - Rejected: the DataSketches C++/Python 5.2.0 release draws its row seeds from `std::default_random_engine`, whose output depends on the C++ standard library, so it cannot serve as a portable reference; the XXH64-based serial version 2 exists only on the C++ development branch and is unreleased.
 - datasketches-java 9.x requires JDK 25, which the development environment does not have. The fixture is generated in GitHub Actions only (`.github/workflows/reference-java25.yml`, `actions/setup-java`); manual runs upload it as an artifact, and every push regenerates and compares it with the committed file.
 - SQSK does not read or write the DataSketches binary format; parity covers estimates and bounds.
+
+## ADR-0016 — SpaceSaving reference
+- Status: accepted (owner decision, 2026-12-10).
+- SpaceSaving reproduces stream-lib 2.9.8 `StreamSummary` (Apache-2.0) exactly, including its tie order: within equal counts, arrival order; the evicted counter is the earliest arrival in the minimum bucket. Parity covers the full counter list (`topK` order, counts, errors).
+- Rejected: DataSketches `FrequentLongsSketch` (a Misra–Gries variant, not SpaceSaving); paper-only verification (a public implementation exists).
+- Merge is not in stream-lib; it follows parallel SpaceSaving (Cafaro et al. 2016) and is verified by the guarantees (bounds contain the true count; overestimate at most N/k), also after further updates. Merged counters are laid out by ascending count, ties by ascending item.
+- The fixture is generated locally and in the CI reference job with JDK 21.
 - Properties: no panic or unbounded allocation on any input; anything that decodes re-encodes to bytes that decode to the same sketch.
 - Release builds keep integer overflow checks on (`[profile.release] overflow-checks = true`); `cargo test --release` uses that profile, so tests now catch overflows. Enabling it found: an overflowing `u8` sum in an ExaLogLog error message (found by the first fuzz run), and intermediate underflows in `d - u + v` (ExaLogLog estimator and martingale) whose wrapped result was nonetheless correct; the UltraLogLog merge now states hash4j's Java shift semantics with `wrapping_shl`. No released estimate changed.

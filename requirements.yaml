@@ -112,7 +112,11 @@
   tests: [crates/sqsk-countmin/tests/countmin.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["datasketches_parity: estimates, upper and lower bounds identical to Apache DataSketches Java 9.1.0 for 5 configurations (1-127 rows, 3-1000 buckets, 5400 queries) and a merge (ADR-0015)", "never_underestimates_and_bound_holds", "count_min_frequency_never_underestimates_and_survives_roundtrip"]}
 - {id: SQSK-ALG-SFS-001, description: Sampled frequency spectrum, verification: {status: pending, evidence: []}}
-- {id: SQSK-ALG-SPACESAVING-001, description: SpaceSaving, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-SPACESAVING-001
+  description: SpaceSaving heavy hitters (update, bounds, top list, merge)
+  implementation: [crates/sqsk-spacesaving/src/lib.rs, crates/sqsk-core/src/payload.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-spacesaving/tests/spacesaving.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["stream_lib_parity: counters, order, counts and errors identical to stream-lib 2.9.8 StreamSummary for 7 configurations (capacity 1-1000, weights 1-5) (ADR-0016)", "guarantees_hold_for_single_and_merged_sketches: count - error <= f <= count and overestimate <= N/k, also after 4 merges and further updates (merge not in stream-lib)", "invalid_parts_are_rejected"]}
 - {id: SQSK-ALG-PMH-001, description: ProbMinHash, verification: {status: pending, evidence: []}}
 
 - id: SQSK-FMT-001

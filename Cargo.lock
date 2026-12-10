@@ -1187,6 +1187,7 @@ dependencies = [
  "sqsk-io",
  "sqsk-profile",
  "sqsk-setsketch",
+ "sqsk-spacesaving",
  "sqsk-theta",
  "sqsk-types",
  "sqsk-ultraloglog",
@@ -1302,6 +1303,16 @@ dependencies = [
 
 [[package]]
 name = "sqsk-setsketch"
+version = "0.3.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-hash",
+ "sqsk-types",
+]
+
+[[package]]
+name = "sqsk-spacesaving"
 version = "0.3.1"
 dependencies = [
  "proptest",

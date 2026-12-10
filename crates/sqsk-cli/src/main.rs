@@ -113,13 +113,21 @@ enum Command {
         tsv: bool,
     },
     /// Estimate how often each element of a query sequence occurs (JSON),
-    /// from a Count-Min sketch (`cms`) and, if present, the exact set.
+    /// from Count-Min (`cms`) and SpaceSaving sketches and the exact set.
     Frequency {
         /// SQSK file.
         file: PathBuf,
         /// Query sequence; each of its elements (e.g. k-mers) is reported.
         #[arg(long)]
         query: String,
+    },
+    /// List the most frequent element hashes from a SpaceSaving sketch (JSON).
+    Top {
+        /// SQSK file.
+        file: PathBuf,
+        /// Number of counters to list.
+        #[arg(short, long, default_value_t = 20)]
+        n: usize,
     },
     /// Show container structure: header, metadata and block directory (JSON).
     Inspect {
@@ -519,14 +527,34 @@ fn run(cli: Cli) -> Result<(), CliError> {
         }
         Command::Frequency { file, query } => {
             let set = load(&file)?;
-            if !set.sketches().iter().any(|s| s.algorithm() == "count-min") {
+            if !set
+                .sketches()
+                .iter()
+                .any(|s| matches!(s.algorithm(), "count-min" | "space-saving"))
+            {
                 return Err(err(
                     2,
                     "config",
-                    "the file has no Count-Min sketch (build with --sketch cms)",
+                    "the file has no frequency sketch (build with --sketch cms or spacesaving)",
                 ));
             }
             let out = json!({"file": file.display().to_string(), "query": query, "elements": set.frequency(query.as_bytes())?});
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&out).expect("serializable")
+            );
+            Ok(())
+        }
+        Command::Top { file, n } => {
+            let set = load(&file)?;
+            let mut out = set.top(n).ok_or_else(|| {
+                err(
+                    2,
+                    "config",
+                    "the file has no SpaceSaving sketch (build with --sketch spacesaving)",
+                )
+            })?;
+            out["file"] = json!(file.display().to_string());
             println!(
                 "{}",
                 serde_json::to_string_pretty(&out).expect("serializable")

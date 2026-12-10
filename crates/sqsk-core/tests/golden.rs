@@ -61,8 +61,8 @@ fn cases() -> Vec<Case> {
         },
         // Added in 0.4.
         Case {
-            file: "dna-k15-countmin.sqsk",
-            specs: &["cms:3,64", "exact"],
+            file: "dna-k15-frequency.sqsk",
+            specs: &["cms:3,64", "spacesaving:16", "exact"],
             profile: Profile::DnaKmer {
                 k: 15,
                 canonical: true,
