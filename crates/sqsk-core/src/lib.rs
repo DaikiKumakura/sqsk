@@ -357,7 +357,8 @@ impl AnySketch {
         }
     }
 
-    fn block_type(&self) -> u16 {
+    /// Registry block type of this sketch.
+    pub fn block_type(&self) -> u16 {
         match self {
             Self::ExaLogLog(_) => block_type::EXALOGLOG_PACKED,
             Self::HyperLogLog(_) => block_type::HYPERLOGLOG,
@@ -374,7 +375,8 @@ impl AnySketch {
         }
     }
 
-    fn encode(&self) -> Vec<u8> {
+    /// Wire payload of this sketch (decoded by [`AnySketch::decode`]).
+    pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::ExaLogLog(s) => payload::encode_exaloglog(s),
             Self::HyperLogLog(s) => payload::encode_hyperloglog(s),

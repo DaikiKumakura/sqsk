@@ -28,6 +28,7 @@ sqsk-fastx = { path = "../sqsk-fastx" }
 sqsk-profile = { path = "../sqsk-profile" }
 
 [dev-dependencies]
+proptest = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [lints]

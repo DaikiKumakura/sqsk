@@ -1,0 +1,30 @@
+[package]
+name = "sqsk-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+sqsk-core = { path = "../crates/sqsk-core" }
+sqsk-format = { path = "../crates/sqsk-format" }
+
+[[bin]]
+name = "read_container"
+path = "fuzz_targets/read_container.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_payload"
+path = "fuzz_targets/decode_payload.rs"
+test = false
+doc = false
+bench = false
+
+# Not part of the main workspace (built with nightly by cargo-fuzz only).
+[workspace]

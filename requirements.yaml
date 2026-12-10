@@ -127,7 +127,7 @@
   tests: [crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["build_roundtrip_and_exact_truth", "payload_decoders_reject_garbage"]}
 - {id: SQSK-FMT-004, description: JSON Schema for metadata, verification: {status: pending, evidence: []}}
-- {id: SQSK-FMT-005, description: Golden binary fixtures and coverage-guided fuzzing, verification: {status: pending, evidence: []}}
+- {id: SQSK-FMT-005, description: "Golden binary fixtures and coverage-guided fuzzing (fuzz targets and property tests done; golden fixtures pending)", verification: {status: implementing, evidence: ["crates/sqsk-core/tests/robustness.rs", "fuzz/fuzz_targets", ".github/workflows/fuzz.yml"]}}
 
 - id: SQSK-BIO-001
   description: Strict streaming FASTA/FASTQ parsing with gzip, concatenated gzip/BGZF and zstd

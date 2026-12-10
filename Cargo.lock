@@ -660,6 +660,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "md-5",
+ "proptest",
  "serde_json",
  "sqsk-bottomk",
  "sqsk-exact",

@@ -72,3 +72,9 @@ Each ADR records a consequential decision, its rationale and status.
 - Verification is statistical, not parity: the optimised update equals the naive algorithm exactly; merge equals direct sketching exactly; cardinality RMSE matches the paper's RSD; joint Jaccard RMSE matches the Fisher-information bound.
 - Registers depend on IEEE-754 `ln`/`exp` of the platform's libm; a last-bit difference can flip a register only when a value falls within one ulp of a bucket boundary (probability about 2^-50 per update).
 - Parameters are restricted to `1 < b <= 2`, the range where the paper's estimators and the concavity of the joint likelihood hold. The CLI uses the paper's example `b = 1.001`, `a = 20`, `q = 65534`.
+
+## ADR-0014 — Fuzzing
+- Status: accepted (owner decision, 2026-12-10).
+- Every CI run executes property tests (`crates/sqsk-core/tests/robustness.rs`) that mutate valid payloads and containers and feed random payloads to every decoder; `SQSK_PROPTEST_CASES` raises the case count locally.
+- Coverage-guided fuzzing uses cargo-fuzz (libFuzzer) with targets `read_container` and `decode_payload` in `fuzz/`, outside the main workspace. Nightly Rust and cargo-fuzz are installed only inside the weekly / on-demand GitHub Actions job (`.github/workflows/fuzz.yml`), never in the development environment. Crashes are uploaded as workflow artifacts.
+- Properties: no panic or unbounded allocation on any input; anything that decodes re-encodes to bytes that decode to the same sketch.
