@@ -71,6 +71,7 @@ Each ADR records a consequential decision, its rationale and status.
 - SQSK implements SetSketch1/2 from the paper's equations (Ertl, PVLDB 14(11), 2021: Algorithm 1, Eq. 7, 8, 12, 14, 18). Choices the paper leaves open are SQSK's own and part of the format: the per-element random stream is SplitMix64 seeded with the 64-bit element hash, one draw per value then one per register index; Exp(a) by inversion of a uniform on (0, 1] with 53-bit resolution; register indices by Lemire's multiply-shift reduction. Sketches are therefore not interchangeable with other SetSketch implementations.
 - Verification is statistical, not parity: the optimised update equals the naive algorithm exactly; merge equals direct sketching exactly; cardinality RMSE matches the paper's RSD; joint Jaccard RMSE matches the Fisher-information bound.
 - Registers depend on IEEE-754 `ln`/`exp` of the platform's libm; a last-bit difference can flip a register only when a value falls within one ulp of a bucket boundary (probability about 2^-50 per update).
+- The descriptor/block consistency check on read ignores derived informational parameters (`theoretical_rse`): a golden file written with the GNU toolchain was rejected by the MSVC build because `ln` differs in the last bit.
 - Parameters are restricted to `1 < b <= 2`, the range where the paper's estimators and the concavity of the joint likelihood hold. The CLI uses the paper's example `b = 1.001`, `a = 20`, `q = 65534`.
 
 ## ADR-0014 — Fuzzing

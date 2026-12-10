@@ -1036,8 +1036,8 @@ impl SketchSet {
                         || d["hash"] != first["hash"]
                         // Compare canonical forms: RFC 8785 writes 20.0 as 20,
                         // which parses back as an integer.
-                        || sqsk_format::canonical_json::to_canonical(&d["parameters"]).ok()
-                            != sqsk_format::canonical_json::to_canonical(&s.parameters()).ok()
+                        || defining_parameters(&d["parameters"])
+                            != defining_parameters(&s.parameters())
                     {
                         return Err(bad("descriptor does not match block"));
                     }
@@ -1115,6 +1115,19 @@ impl SketchSet {
             "estimates": self.sketches.iter().map(|s| estimate_json(s.algorithm(), &s.estimate())).collect::<Vec<_>>(),
         })
     }
+}
+
+/// Descriptor parameters that define the sketch, in canonical form, for the
+/// descriptor/block consistency check. Derived informational values
+/// (`theoretical_rse`) are left out: they involve platform `ln`/`exp`, so a
+/// file written on one platform must not be rejected on another. Canonical
+/// form also equates `20.0` with `20` (RFC 8785).
+fn defining_parameters(v: &Value) -> Option<Vec<u8>> {
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("theoretical_rse");
+    }
+    sqsk_format::canonical_json::to_canonical(&v).ok()
 }
 
 fn source_json(s: &SourceInfo) -> Value {
