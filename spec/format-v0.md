@@ -109,6 +109,7 @@ description: algorithm, wire version, parameters, profile index, hash
 - **FracMinHash (0x0202):** `u16 wire=1 | u8 flags (bit 0 abundance) | u64 scaled | u64 count | count × u64 hashes, strictly increasing, each ≤ max_hash(scaled) | [count × u64 abundances ≥ 1]`.
 - **Theta (0x0205):** `u16 wire=1 | u8 lg_k | u64 theta | u64 count | count × u64 63-bit values, strictly increasing, in 1..theta`.
 - **HyperLogLog++ (0x0105):** `u16 wire=1 | u8 p | u8 sp | u8 representation`; 0 = sparse: `u32 n | n × u32 flushed values (sorted, deduplicated) | u32 m | m × u32 buffered values (sorted)`; 1 = normal: `2^p` one-byte registers. Encoded sparse values follow zetasketch.
+- **Count-Min (0x0302):** `u16 wire=1 | u8 hashes | u32 buckets | u64 seed | u64 total | hashes × buckets × u64 counters` (row-major). Valid parameters: `1 ≤ hashes ≤ 127`, `buckets ≥ 3`, `hashes × buckets < 2^30`; every row sums to `total`.
 - **SetSketch1 (0x0203) / SetSketch2 (0x0204):** `u16 wire=1 | u32 m | f64 b | f64 a | u16 q | m × u16 registers ≤ q+1`. Valid parameters: `1 ≤ m ≤ 2^20`, `1.001 ≤ b ≤ 2`, `a > 0`, `q ≤ 65534`.
 - **Bottom-k (0x0201):** `u16 wire=1 | u8 flags (bit 0 abundance) | u32 k | u64 count ≤ k | count × u64 hashes, strictly increasing | [count × u64 abundances ≥ 1]`.
 - **Exact small set (0x0002):** `u16 wire=1 | u8 flags (bit 0 overflowed) | u32 capacity | u64 count | count × u64 hashes`, strictly increasing.

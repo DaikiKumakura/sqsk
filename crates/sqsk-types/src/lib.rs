@@ -48,6 +48,9 @@ pub enum EstimateStatus {
     NotConverged,
     /// The estimate is below the detection limit of the sketch.
     BelowDetectionLimit,
+    /// The sketch does not estimate this quantity (e.g. a frequency sketch
+    /// asked for a distinct count); the value is `None`.
+    NotApplicable,
 }
 
 /// Uncertainty of an estimate.

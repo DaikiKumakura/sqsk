@@ -11,6 +11,7 @@ pub mod sourmash;
 
 use serde_json::{Value, json};
 use sqsk_bottomk::BottomK;
+use sqsk_countmin::CountMin;
 use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_format::canonical_json::{parse_u64, u64_value};
@@ -91,6 +92,8 @@ pub enum AnySketch {
     BottomK(BottomK),
     /// SetSketch1 or SetSketch2.
     SetSketch(SetSketch),
+    /// Count-Min frequency sketch.
+    CountMin(CountMin),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
 }
@@ -116,6 +119,13 @@ pub enum SketchSpec {
         /// Number of registers.
         m: u32,
     },
+    /// Count-Min with `hashes` rows of `buckets` counters.
+    CountMin {
+        /// Number of rows.
+        hashes: u8,
+        /// Buckets per row.
+        buckets: u32,
+    },
     /// Bottom-k with size `k` and abundance tracking.
     BottomK {
         /// Number of hashes kept.
@@ -135,7 +145,7 @@ pub enum SketchSpec {
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `exact`, `exact:capacity`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -203,6 +213,23 @@ impl SketchSpec {
                 HyperLogLogPlusPlus::new(p, sp)?;
                 Ok(Self::HyperLogLogPlusPlus(p, sp))
             }
+            "cms" => {
+                let v = nums(2)?;
+                // Defaults: 5 rows (bound holds with probability 0.993) and
+                // 2719 buckets (relative error e / 2719 = 0.1 %).
+                let (h, b) = if v.is_empty() {
+                    (5, 2719)
+                } else {
+                    (v[0], v[1])
+                };
+                let h = u8::try_from(h)
+                    .map_err(|_| Error::Config(format!("cms hashes = {h} above 127")))?;
+                CountMin::new(h, b, COUNT_MIN_SEED)?;
+                Ok(Self::CountMin {
+                    hashes: h,
+                    buckets: b,
+                })
+            }
             "ss1" | "ss2" => {
                 let v = nums(1)?;
                 let m = if v.is_empty() { 4096 } else { v[0] };
@@ -236,7 +263,7 @@ impl SketchSpec {
                 }))
             }
             _ => Err(Error::Config(format!(
-                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, theta, exact)"
+                "unknown sketch {name:?} (available: ell, hll, hllpp, ull, fmh, fmh-abund, bottomk, bottomk-abund, ss1, ss2, cms, theta, exact)"
             ))),
         }
     }
@@ -258,6 +285,9 @@ impl SketchSpec {
                     SetSketchParams::recommended(m),
                 )
                 .expect("validated"),
+            ),
+            Self::CountMin { hashes, buckets } => AnySketch::CountMin(
+                CountMin::new(hashes, buckets, COUNT_MIN_SEED).expect("validated"),
             ),
             Self::BottomK { k, abundance } => {
                 AnySketch::BottomK(BottomK::new(k as usize, abundance).expect("validated"))
@@ -285,6 +315,7 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(_) => "hyperloglogplusplus",
             Self::BottomK(_) => "bottom-k",
             Self::SetSketch(s) => sqsk_types::Sketch::algorithm(s),
+            Self::CountMin(_) => "count-min",
             Self::ExactSmallSet(_) => "exact-small-set",
         }
     }
@@ -300,6 +331,7 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(s) => s.add(h),
             Self::BottomK(s) => s.add(h),
             Self::SetSketch(s) => s.add(h),
+            Self::CountMin(s) => s.update(h, 1),
             Self::ExactSmallSet(s) => s.add(h),
         }
     }
@@ -315,6 +347,14 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(s) => s.estimate_cardinality(),
             Self::BottomK(s) => s.estimate_cardinality(),
             Self::SetSketch(s) => s.estimate_cardinality(),
+            Self::CountMin(_) => Estimate {
+                value: None,
+                status: sqsk_types::EstimateStatus::NotApplicable,
+                estimator: "count-min-frequency-only",
+                estimator_version: 1,
+                uncertainty: None,
+                iterations: None,
+            },
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
         }
     }
@@ -355,6 +395,10 @@ impl AnySketch {
                        "theoretical_rse": s.relative_standard_error(),
                        "reference": "Ertl 2021 (PVLDB 14(11)); implemented from the paper, no reference implementation"})
             }
+            Self::CountMin(s) => {
+                json!({"hashes": s.hashes(), "buckets": s.buckets(), "seed": u64_value(s.seed()),
+                                        "reference": "Apache DataSketches Java 9.1.0 semantics"})
+            }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
         }
     }
@@ -369,6 +413,7 @@ impl AnySketch {
             Self::Theta(_) => block_type::THETA,
             Self::HyperLogLogPlusPlus(_) => block_type::HYPERLOGLOG_PLUS_PLUS,
             Self::BottomK(_) => block_type::BOTTOM_K,
+            Self::CountMin(_) => block_type::COUNT_MIN,
             Self::SetSketch(s) => match s.variant() {
                 SetSketchVariant::One => block_type::SETSKETCH1,
                 SetSketchVariant::Two => block_type::SETSKETCH2,
@@ -388,6 +433,7 @@ impl AnySketch {
             Self::HyperLogLogPlusPlus(s) => payload::encode_hllpp(s),
             Self::BottomK(s) => payload::encode_bottomk(s),
             Self::SetSketch(s) => payload::encode_setsketch(s),
+            Self::CountMin(s) => payload::encode_countmin(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
         }
     }
@@ -404,6 +450,7 @@ impl AnySketch {
                 Self::HyperLogLogPlusPlus(payload::decode_hllpp(b)?)
             }
             block_type::BOTTOM_K => Self::BottomK(payload::decode_bottomk(b)?),
+            block_type::COUNT_MIN => Self::CountMin(payload::decode_countmin(b)?),
             block_type::SETSKETCH1 => {
                 Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::One)?)
             }
@@ -425,6 +472,7 @@ impl AnySketch {
             (Self::HyperLogLogPlusPlus(a), Self::HyperLogLogPlusPlus(b)) => a.merge(b)?,
             (Self::BottomK(a), Self::BottomK(b)) => a.merge(b)?,
             (Self::SetSketch(a), Self::SetSketch(b)) => a.merge(b)?,
+            (Self::CountMin(a), Self::CountMin(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
             (a, b) => {
                 return Err(Error::Incompatible(format!(
@@ -437,6 +485,10 @@ impl AnySketch {
         Ok(())
     }
 }
+
+/// Seed of Count-Min sketches built by SQSK (DataSketches' default update
+/// seed). Bucket hashing only; element hashes carry the set's own seed.
+pub const COUNT_MIN_SEED: u64 = 9001;
 
 /// Set operation for [`SketchSet::set_operation`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -599,6 +651,43 @@ impl SketchSet {
                 }
             })
             .map_err(|e| Error::Input(e.0))
+    }
+
+    /// Frequencies of the elements of `seq` (e.g. one k-mer) in this set:
+    /// for each element in order, Count-Min estimates and upper bounds and,
+    /// when an exact set is present, its membership.
+    pub fn frequency(&self, seq: &[u8]) -> Result<Vec<Value>, Error> {
+        let rec = sqsk_fastx::Record {
+            header: b"query".to_vec(),
+            seq: seq.to_vec(),
+            qual: None,
+        };
+        let mut hashes = Vec::new();
+        let mut stats = ExtractionStats::default();
+        self.profile
+            .extract(&rec, &mut stats, &mut Vec::new(), &mut |e| {
+                hashes.push(self.hasher.hash(e))
+            })
+            .map_err(|e| Error::Input(e.0))?;
+        Ok(hashes
+            .iter()
+            .map(|&h| {
+                let mut v = json!({"hash": u64_value(h)});
+                for s in &self.sketches {
+                    match s {
+                        AnySketch::CountMin(c) => {
+                            v["count_min"] = json!({"estimate": c.estimate(h), "upper_bound": c.upper_bound(h),
+                                                    "confidence": c.confidence()});
+                        }
+                        AnySketch::ExactSmallSet(x) if !x.overflowed() => {
+                            v["present_exact"] = json!(x.hashes().any(|y| y == h));
+                        }
+                        _ => {}
+                    }
+                }
+                v
+            })
+            .collect())
     }
 
     /// Profile.
@@ -1021,6 +1110,7 @@ impl SketchSet {
                     | block_type::BOTTOM_K
                     | block_type::SETSKETCH1
                     | block_type::SETSKETCH2
+                    | block_type::COUNT_MIN
                     | block_type::EXACT_SMALL_SET
             );
             match (codec, known_type) {

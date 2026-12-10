@@ -46,6 +46,7 @@ fn produced_metadata_matches_schema() {
         "bottomk:100",
         "ss1:64",
         "ss2:64",
+        "cms:3,64",
         "exact",
     ];
     let a = SketchSet::build(

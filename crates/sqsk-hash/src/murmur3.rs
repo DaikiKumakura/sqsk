@@ -15,11 +15,18 @@ fn fmix64(mut k: u64) -> u64 {
 /// The 32-bit seed is applied to both lanes, exactly as in the reference
 /// implementation. sourmash uses `h1` with seed 42 as its 64-bit hash.
 pub fn murmur3_x64_128(data: &[u8], seed: u32) -> (u64, u64) {
+    murmur3_x64_128_seed64(data, u64::from(seed))
+}
+
+/// MurmurHash3 x64_128 with a 64-bit seed applied to both lanes, as in
+/// Apache DataSketches (Java `MurmurHash3.hash(byte[], long)`); equal to
+/// [`murmur3_x64_128`] for seeds below 2^32.
+pub fn murmur3_x64_128_seed64(data: &[u8], seed: u64) -> (u64, u64) {
     const C1: u64 = 0x87c3_7b91_1142_53d5;
     const C2: u64 = 0x4cf5_ad43_2745_937f;
     let len = data.len();
-    let mut h1 = u64::from(seed);
-    let mut h2 = u64::from(seed);
+    let mut h1 = seed;
+    let mut h2 = seed;
 
     let (blocks, tail) = data.as_chunks::<16>();
     for block in blocks {

@@ -20,6 +20,7 @@ sqsk-theta = { path = "../sqsk-theta" }
 sqsk-hllpp = { path = "../sqsk-hllpp" }
 sqsk-bottomk = { path = "../sqsk-bottomk" }
 sqsk-setsketch = { path = "../sqsk-setsketch" }
+sqsk-countmin = { path = "../sqsk-countmin" }
 md-5 = "0.10"
 sqsk-exact = { path = "../sqsk-exact" }
 sqsk-format = { path = "../sqsk-format" }

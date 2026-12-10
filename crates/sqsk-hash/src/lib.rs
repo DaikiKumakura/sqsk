@@ -10,7 +10,7 @@
 
 mod murmur3;
 
-pub use murmur3::murmur3_x64_128;
+pub use murmur3::{murmur3_x64_128, murmur3_x64_128_seed64};
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};

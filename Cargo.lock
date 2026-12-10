@@ -1175,6 +1175,7 @@ dependencies = [
  "proptest",
  "serde_json",
  "sqsk-bottomk",
+ "sqsk-countmin",
  "sqsk-exact",
  "sqsk-exaloglog",
  "sqsk-fastx",
@@ -1189,6 +1190,16 @@ dependencies = [
  "sqsk-theta",
  "sqsk-types",
  "sqsk-ultraloglog",
+]
+
+[[package]]
+name = "sqsk-countmin"
+version = "0.3.1"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqsk-hash",
+ "sqsk-types",
 ]
 
 [[package]]

@@ -605,3 +605,56 @@ fn compare_reports_incompatible_pairs_and_bounded_theta_jaccard() {
     let self_j = a.compare(&a).unwrap()[1]["jaccard"].as_f64().unwrap();
     assert_eq!(self_j, 1.0);
 }
+
+#[test]
+fn count_min_frequency_never_underestimates_and_survives_roundtrip() {
+    // Repetitive input so k-mers have counts well above 1.
+    let mut fasta = String::new();
+    let base = random_fasta(9, 1, 300);
+    let seq: String = base.lines().skip(1).collect();
+    for i in 0..20 {
+        fasta.push_str(&format!(">r{i}\n{}\n", &seq[i * 5..i * 5 + 150]));
+    }
+    let mut truth = std::collections::HashMap::new();
+    for rec in fasta.split('>').filter(|r| !r.is_empty()) {
+        let s: String = rec.lines().skip(1).collect();
+        for w in s.as_bytes().windows(21) {
+            let f = std::str::from_utf8(w).unwrap();
+            let one: String = format!(">x\n{f}\n");
+            let canon = canonical_kmers(&one, 21).into_iter().next().unwrap();
+            *truth.entry(canon).or_insert(0u64) += 1;
+        }
+    }
+    let path = write_tmp("cms.fa", fasta.as_bytes());
+    let mut c = cfg();
+    c.sketches = vec![
+        SketchSpec::parse("cms:4,4096").unwrap(),
+        SketchSpec::parse("exact").unwrap(),
+    ];
+    let set = SketchSet::build(&c, &path).unwrap();
+    let again = SketchSet::from_bytes(&set.to_bytes(Codec::Uncompressed).unwrap()).unwrap();
+    assert_eq!(again.sketches(), set.sketches());
+    let total: u64 = truth.values().sum();
+    assert_eq!(set.stats().elements, total);
+    let mut exact_hits = 0;
+    for (kmer, &n) in &truth {
+        let r = again.frequency(kmer.as_bytes()).unwrap();
+        assert_eq!(r.len(), 1);
+        let cm = &r[0]["count_min"];
+        let est = cm["estimate"].as_u64().unwrap();
+        assert!(est >= n, "{kmer}: {est} < {n}");
+        assert!(cm["upper_bound"].as_u64().unwrap() >= est);
+        assert_eq!(r[0]["present_exact"], true);
+        exact_hits += u64::from(est == n);
+    }
+    // 4 x 4096 counters for a few hundred distinct k-mers: almost all exact.
+    assert!(
+        exact_hits * 100 >= truth.len() as u64 * 95,
+        "{exact_hits} / {}",
+        truth.len()
+    );
+    // Count-Min reports no distinct count.
+    let e = set.sketches()[0].estimate();
+    assert_eq!(e.value, None);
+    assert_eq!(e.status, sqsk_types::EstimateStatus::NotApplicable);
+}

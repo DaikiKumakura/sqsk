@@ -28,6 +28,7 @@ fn valid() -> &'static Valid {
             "bottomk-abund:20",
             "ss1:16",
             "ss2:16",
+            "cms:2,8",
             "exact:100000",
         ];
         let cfg = BuildConfig {

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).
+
 ## 0.3.1 — 2026-12-10
 - Metadata only: `CITATION.cff` gives a single license string so that Zenodo can archive the release (0.3.0 was rejected). The code is identical to 0.3.0 and remains dual-licensed MIT OR Apache-2.0.
 

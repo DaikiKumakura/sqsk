@@ -2,6 +2,7 @@
 //! explicit and little-endian; no in-memory layout is ever serialized.
 
 use sqsk_bottomk::BottomK;
+use sqsk_countmin::CountMin;
 use sqsk_exact::ExactSmallSet;
 use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
@@ -361,6 +362,37 @@ pub fn decode_setsketch(b: &[u8], variant: SetSketchVariant) -> Result<SetSketch
     let regs: Vec<u16> = (0..m).map(|_| c.u16()).collect::<Result<_, _>>()?;
     c.finish()?;
     SetSketch::from_registers(variant, SetSketchParams { m, b: pb, a: pa, q }, &regs)
+}
+
+/// Count-Min: `u16 wire | u8 hashes | u32 buckets | u64 seed | u64 total |
+/// hashes x buckets x u64 counters (row-major; every row sums to total)`.
+pub fn encode_countmin(s: &CountMin) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    out.push(s.hashes());
+    out.extend_from_slice(&s.buckets().to_le_bytes());
+    out.extend_from_slice(&s.seed().to_le_bytes());
+    out.extend_from_slice(&s.total_weight().to_le_bytes());
+    for c in s.counts() {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out
+}
+
+/// Decode [`encode_countmin`].
+pub fn decode_countmin(b: &[u8]) -> Result<CountMin, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let hashes = c.u8()?;
+    let buckets = c.u32()?;
+    let seed = c.u64()?;
+    let total = c.u64()?;
+    let n = u64::from(hashes) * u64::from(buckets);
+    if n > (b.len() as u64) / 8 {
+        return Err(bad("Count-Min counter count exceeds payload"));
+    }
+    let counts: Vec<u64> = (0..n).map(|_| c.u64()).collect::<Result<_, _>>()?;
+    c.finish()?;
+    CountMin::from_parts(hashes, buckets, seed, &counts, total)
 }
 
 /// Exact small set: `u16 wire | u8 flags (bit 0 overflowed) | u32 capacity | u64 n | n x u64 (strictly increasing)`.

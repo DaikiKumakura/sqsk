@@ -59,6 +59,19 @@ fn cases() -> Vec<Case> {
             seed: 42,
             codec: Codec::Zstd,
         },
+        // Added in 0.4.
+        Case {
+            file: "dna-k15-countmin.sqsk",
+            specs: &["cms:3,64", "exact"],
+            profile: Profile::DnaKmer {
+                k: 15,
+                canonical: true,
+                u_policy: UPolicy::ToT,
+            },
+            hash: sqsk_hash::HashAlgorithm::Xxh3_64,
+            seed: 0,
+            codec: Codec::Zstd,
+        },
     ]
 }
 
