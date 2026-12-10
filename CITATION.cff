@@ -5,7 +5,9 @@ type: software
 authors:
   - family-names: Kumakura
     given-names: Daiki
-license: "MIT OR Apache-2.0"
+license:
+  - MIT
+  - Apache-2.0
 repository-code: "https://github.com/DaikiKumakura/sqsk"
 version: 0.2.0
 references:
