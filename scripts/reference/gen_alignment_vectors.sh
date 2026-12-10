@@ -16,9 +16,9 @@ samtools fastq "$out/input.bam" > "$out/expected.fastq"
 samtools view -b -F 0x904 "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
   | python3 "$here/alignment_positions.py" > "$out/expected_positions.tsv"
 # Filtered: --exclude-duplicates --exclude-qcfail --min-mapq 20 --read-group rg1
-samtools view -b -F 0x600 -q 20 -r rg1 "$out/input.bam" | samtools fastq - > "$out/expected_filtered.fastq"
-samtools view -b -F 0xF04 -q 20 -r rg1 "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
+samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' "$out/input.bam" | samtools fastq - > "$out/expected_filtered.fastq"
+samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
   | python3 "$here/alignment_positions.py" > "$out/expected_positions_filtered.tsv"
-printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar","samtools view -b -F 0x600 -q 20 -r rg1 input.bam | samtools fastq","samtools view -b -F 0xF04 -q 20 -r rg1 input.bam | bedtools bamtobed -cigar"]}\n' \
+printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar","samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' input.bam | samtools fastq","samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' input.bam | bedtools bamtobed -cigar"]}\n' \
   "$(samtools --version | sed -n 1p | cut -d" " -f2)" "$(bedtools --version | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
