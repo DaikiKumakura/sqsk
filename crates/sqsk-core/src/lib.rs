@@ -24,6 +24,7 @@ use sqsk_profile::{ExtractionStats, Profile, UPolicy};
 use sqsk_theta::ThetaSketch;
 use sqsk_types::{Cardinality, Estimate, Mergeable};
 use sqsk_ultraloglog::UltraLogLog;
+use std::collections::HashSet;
 use std::fmt;
 
 /// Version of this producer.
@@ -639,73 +640,91 @@ impl SketchSet {
             else {
                 continue;
             };
-            let v = match (a, b) {
-                (AnySketch::ExactSmallSet(x), AnySketch::ExactSmallSet(y)) => {
-                    match x.intersection_size(y) {
-                        None => {
-                            json!({"algorithm": a.algorithm(), "status": "unavailable (capacity exceeded)"})
-                        }
-                        Some(i) => {
-                            let (na, nb) = (x.hashes().count() as f64, y.hashes().count() as f64);
-                            let i = i as f64;
-                            json!({"algorithm": a.algorithm(), "status": "exact", "intersection": i,
+            // A pair whose parameters differ (e.g. bottom-k with different k)
+            // is reported as incompatible instead of failing the comparison.
+            let pair = || -> Result<Option<Value>, Error> {
+                Ok(Some(match (a, b) {
+                    (AnySketch::ExactSmallSet(x), AnySketch::ExactSmallSet(y)) => {
+                        match x.intersection_size(y) {
+                            None => {
+                                json!({"algorithm": a.algorithm(), "status": "unavailable (capacity exceeded)"})
+                            }
+                            Some(i) => {
+                                let (na, nb) =
+                                    (x.hashes().count() as f64, y.hashes().count() as f64);
+                                let i = i as f64;
+                                json!({"algorithm": a.algorithm(), "status": "exact", "intersection": i,
                                "jaccard": ratio(i, na + nb - i), "containment_a_in_b": ratio(i, na),
                                "containment_b_in_a": ratio(i, nb)})
+                            }
                         }
                     }
-                }
-                (AnySketch::FracMinHash(x), AnySketch::FracMinHash(y)) => {
-                    let scaled = x.scaled().max(y.scaled());
-                    let i = x.intersection_size(y)? as f64;
-                    json!({"algorithm": a.algorithm(), "status": "estimate-from-hash-sample", "scaled": scaled,
+                    (AnySketch::FracMinHash(x), AnySketch::FracMinHash(y)) => {
+                        let scaled = x.scaled().max(y.scaled());
+                        let i = x.intersection_size(y)? as f64;
+                        json!({"algorithm": a.algorithm(), "status": "estimate-from-hash-sample", "scaled": scaled,
                            "sample_intersection": i, "intersection_estimate": i * scaled as f64,
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": x.containment_in(y)?,
                            "containment_b_in_a": y.containment_in(x)?})
-                }
-                (AnySketch::BottomK(x), AnySketch::BottomK(y)) => {
-                    json!({"algorithm": a.algorithm(), "status": "bottom-k-estimate", "k": x.k(),
+                    }
+                    (AnySketch::BottomK(x), AnySketch::BottomK(y)) => {
+                        json!({"algorithm": a.algorithm(), "status": "bottom-k-estimate", "k": x.k(),
                            "jaccard": x.jaccard(y)?, "containment_a_in_b": Value::Null,
                            "containment_b_in_a": Value::Null})
-                }
-                (AnySketch::Theta(x), AnySketch::Theta(y)) => {
-                    let u = ThetaSketch::union(x.lg_k().min(y.lg_k()), &[x, y])?;
-                    let i = x.intersection(y);
-                    let (ni, nu) = (
-                        i.estimate().value.unwrap_or(0.0),
-                        u.estimate().value.unwrap_or(0.0),
-                    );
-                    let (na, nb) = (
-                        x.estimate().value.unwrap_or(0.0),
-                        y.estimate().value.unwrap_or(0.0),
-                    );
-                    json!({"algorithm": a.algorithm(), "status": "theta-set-operation-estimate",
-                           "union_estimate": nu, "intersection_estimate": ni, "jaccard": ratio(ni, nu),
+                    }
+                    (AnySketch::Theta(x), AnySketch::Theta(y)) => {
+                        // Jaccard on the union's sample (DataSketches' Jaccard):
+                        // the union keeps every hash below its theta, which is at
+                        // most both input thetas, so membership is exact there.
+                        let u = ThetaSketch::union(x.lg_k().min(y.lg_k()), &[x, y])?;
+                        let (xs, ys): (HashSet<u64>, HashSet<u64>) =
+                            (x.entries().collect(), y.entries().collect());
+                        let both = u
+                            .entries()
+                            .filter(|h| xs.contains(h) && ys.contains(h))
+                            .count();
+                        let j = ratio(both as f64, u.num_retained() as f64);
+                        let nu = u.estimate().value.unwrap_or(0.0);
+                        let ni = both as f64 / u.theta_fraction();
+                        let (na, nb) = (
+                            x.estimate().value.unwrap_or(0.0),
+                            y.estimate().value.unwrap_or(0.0),
+                        );
+                        json!({"algorithm": a.algorithm(), "status": "theta-set-operation-estimate",
+                           "union_estimate": nu, "intersection_estimate": ni, "jaccard": j,
                            "containment_a_in_b": ratio(ni, na), "containment_b_in_a": ratio(ni, nb)})
-                }
-                (
-                    AnySketch::ExaLogLog(_)
-                    | AnySketch::HyperLogLog(_)
-                    | AnySketch::UltraLogLog(_)
-                    | AnySketch::HyperLogLogPlusPlus(_),
-                    _,
-                ) => {
-                    let mut u = a.clone();
-                    u.merge(b)?;
-                    match (a.estimate().value, b.estimate().value, u.estimate().value) {
-                        (Some(na), Some(nb), Some(nu)) => {
-                            let i = (na + nb - nu).max(0.0);
-                            json!({"algorithm": a.algorithm(), "status": "inclusion-exclusion-estimate",
+                    }
+                    (
+                        AnySketch::ExaLogLog(_)
+                        | AnySketch::HyperLogLog(_)
+                        | AnySketch::UltraLogLog(_)
+                        | AnySketch::HyperLogLogPlusPlus(_),
+                        _,
+                    ) => {
+                        let mut u = a.clone();
+                        u.merge(b)?;
+                        match (a.estimate().value, b.estimate().value, u.estimate().value) {
+                            (Some(na), Some(nb), Some(nu)) => {
+                                let i = (na + nb - nu).max(0.0);
+                                json!({"algorithm": a.algorithm(), "status": "inclusion-exclusion-estimate",
                                    "union_estimate": nu, "intersection_estimate": i, "jaccard": ratio(i, nu),
                                    "containment_a_in_b": ratio(i, na), "containment_b_in_a": ratio(i, nb)})
-                        }
-                        _ => {
-                            json!({"algorithm": a.algorithm(), "status": "unavailable (estimate not available)"})
+                            }
+                            _ => {
+                                json!({"algorithm": a.algorithm(), "status": "unavailable (estimate not available)"})
+                            }
                         }
                     }
-                }
-                _ => continue,
+                    _ => return Ok(None),
+                }))
             };
-            out.push(v);
+            match pair() {
+                Ok(Some(v)) => out.push(v),
+                Ok(None) => {}
+                Err(e) => out.push(
+                    json!({"algorithm": a.algorithm(), "status": format!("incompatible: {e}")}),
+                ),
+            }
         }
         if out.is_empty() {
             return Err(Error::Incompatible("no sketch algorithm in common".into()));

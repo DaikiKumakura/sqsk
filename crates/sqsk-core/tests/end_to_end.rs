@@ -293,6 +293,11 @@ fn sourmash_parity() {
             mh.as_u64().unwrap(),
             "scaled {s}"
         );
+        assert_eq!(
+            sqsk_fracminhash::scaled_for_max_hash(mh.as_u64().unwrap()),
+            Some(s.max(1)),
+            "inverse {s}"
+        );
     }
     let input = format!("{dir}input.fa");
     for c in f["cases"].as_array().unwrap() {
@@ -564,4 +569,31 @@ fn intersection_and_difference() {
     r.sketches = vec![SketchSpec::parse("hll").unwrap()];
     let ra = SketchSet::build(&r, &write_tmp("ra.fa", a.as_bytes())).unwrap();
     assert!(ra.set_operation(&ra, SetOp::Intersection).is_err());
+}
+
+#[test]
+fn compare_reports_incompatible_pairs_and_bounded_theta_jaccard() {
+    let mut c1 = cfg();
+    c1.sketches = vec![
+        SketchSpec::parse("bottomk:100").unwrap(),
+        SketchSpec::parse("theta:6").unwrap(),
+    ];
+    let mut c2 = c1.clone();
+    c2.sketches[0] = SketchSpec::parse("bottomk:200").unwrap();
+    let a = SketchSet::build(
+        &c1,
+        &write_tmp("ca.fa", random_fasta(31, 30, 500).as_bytes()),
+    )
+    .unwrap();
+    let b = SketchSet::build(
+        &c2,
+        &write_tmp("cb.fa", random_fasta(32, 30, 500).as_bytes()),
+    )
+    .unwrap();
+    let r = a.compare(&b).unwrap();
+    assert!(r[0]["status"].as_str().unwrap().starts_with("incompatible"));
+    let j = r[1]["jaccard"].as_f64().unwrap();
+    assert!((0.0..=1.0).contains(&j));
+    let self_j = a.compare(&a).unwrap()[1]["jaccard"].as_f64().unwrap();
+    assert_eq!(self_j, 1.0);
 }

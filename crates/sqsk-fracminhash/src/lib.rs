@@ -26,18 +26,26 @@ pub struct FracMinHash {
     hashes: BTreeMap<u64, u64>,
 }
 
-/// sourmash's `max_hash` for a scaled value: `round((2^64 - 1) / scaled)`
-/// computed in double precision (`scaled = 1` keeps everything).
+/// sourmash's `max_hash` for a scaled value, as its Rust core computes it:
+/// `(u64::MAX as f64 / scaled as f64) as u64`, i.e. `2^64 / scaled` in double
+/// precision truncated toward zero (`scaled = 1` keeps everything). Python's
+/// `_get_max_hash_for_scaled` rounds instead and is not what signatures hold.
 pub fn max_hash_for_scaled(scaled: u64) -> u64 {
     if scaled <= 1 {
         return u64::MAX;
     }
-    let v = (u64::MAX as f64 / scaled as f64).round();
-    if v >= u64::MAX as f64 {
-        u64::MAX
-    } else {
-        v as u64
+    (u64::MAX as f64 / scaled as f64) as u64
+}
+
+/// The scaled value whose [`max_hash_for_scaled`] is `max_hash`, if any.
+pub fn scaled_for_max_hash(max_hash: u64) -> Option<u64> {
+    if max_hash == 0 {
+        return None;
     }
+    let guess = (u64::MAX as f64 / max_hash as f64).round() as u64;
+    (guess.saturating_sub(2)..=guess.saturating_add(2))
+        .filter(|&s| s >= 1 && s <= u64::from(u32::MAX))
+        .find(|&s| max_hash_for_scaled(s) == max_hash)
 }
 
 impl FracMinHash {

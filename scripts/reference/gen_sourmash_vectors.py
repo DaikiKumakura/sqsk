@@ -74,7 +74,8 @@ subprocess.run([sys.executable, "-m", "sourmash", "sketch", "dna",
 with open(os.path.join(out, "input.sig"), "rb") as f:
     assert b"Users" not in f.read()
 
-max_hash = {str(s): MinHash(n=0, ksize=21, scaled=s)._max_hash for s in [1, 2, 3, 7, 10, 100, 1000, 1024, 10000, 123457, 2**32 - 1]}
+max_hash = {str(s): MinHash(n=0, ksize=21, scaled=s)._max_hash for s in [1, 2, 3, 7, 10, 100, 1000, 1024, 10000, 123457, 2**32 - 1]
+            + random.Random(7).sample(range(2, 2**32), 300)}
 doc = {"provenance": {"reference": "sourmash", "version": sourmash.VERSION,
                       "generator": "scripts/reference/gen_sourmash_vectors.py",
                       "note": "API add_sequence(force=True); CLI 'sourmash sketch dna -p k=21,scaled=10' checked equal"},

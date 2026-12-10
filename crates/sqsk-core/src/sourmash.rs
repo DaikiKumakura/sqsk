@@ -105,6 +105,10 @@ pub fn to_signature_json(set: &SketchSet, name: Option<&str>) -> Result<Value, E
     }]))
 }
 
+/// Largest decompressed sourmash signature accepted by
+/// [`from_signature_bytes`] (1 GiB, below the 4 GiB container block limit).
+pub const MAX_SIGNATURE_LEN: u64 = 1 << 30;
+
 /// Import a sourmash signature file (JSON, optionally gzip or zstd
 /// compressed). All records must describe one dataset; its DNA MinHashes
 /// with k-mer size `ksize` (or the only k-mer size present) use
@@ -118,11 +122,17 @@ pub fn from_signature_bytes(raw: &[u8], ksize: Option<usize>) -> Result<SketchSe
     let bad = |m: String| Error::Input(format!("sourmash signature: {m}"));
     let mut input = sqsk_io::from_reader(Box::new(std::io::Cursor::new(raw.to_vec())))
         .map_err(|e| bad(e.to_string()))?;
+    // Bound the decompressed size (a compression bomb must not exhaust
+    // memory), and keep the stored copy within the container limits.
+    let limit = MAX_SIGNATURE_LEN;
     let mut text = Vec::new();
-    input
-        .reader
+    (&mut input.reader)
+        .take(limit + 1)
         .read_to_end(&mut text)
         .map_err(|e| bad(e.to_string()))?;
+    if text.len() as u64 > limit {
+        return Err(bad(format!("decompressed signature exceeds {limit} bytes")));
+    }
     let doc: Value = serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?;
     let records = doc
         .as_array()
@@ -218,12 +228,11 @@ pub fn from_signature_bytes(raw: &[u8], ksize: Option<usize>) -> Result<SketchSe
                 abund.as_deref(),
             )?),
             (0, mh) if mh > 0 => {
-                let scaled = (u64::MAX as f64 / mh as f64).round() as u64;
-                if sqsk_fracminhash::max_hash_for_scaled(scaled) != mh {
-                    return Err(bad(format!(
+                let scaled = sqsk_fracminhash::scaled_for_max_hash(mh).ok_or_else(|| {
+                    bad(format!(
                         "max_hash {mh} does not correspond to an integer scaled value"
-                    )));
-                }
+                    ))
+                })?;
                 AnySketch::FracMinHash(FracMinHash::from_parts(scaled, &mins, abund.as_deref())?)
             }
             _ => {
