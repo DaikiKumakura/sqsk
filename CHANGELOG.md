@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-10
 - Fixed: sourmash `max_hash` now truncates like sourmash's Rust core (it was off by one for many scaled values above 2048).
 - `intersect` and `subtract` (exact, FracMinHash and Theta sketches); derived sets record unknown exact statistics.
 - `import-sourmash`: reads sourmash DNA signatures (plain, gzip or zstd; multi-record), verifying each md5sum.

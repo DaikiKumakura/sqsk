@@ -7,7 +7,7 @@ authors:
     given-names: Daiki
 license: "MIT OR Apache-2.0"
 repository-code: "https://github.com/DaikiKumakura/sqsk"
-version: 0.1.0
+version: 0.2.0
 references:
   - type: article
     title: "ExaLogLog: Space-Efficient and Practical Approximate Distinct Counting up to the Exa-Scale"
