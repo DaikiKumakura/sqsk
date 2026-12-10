@@ -163,4 +163,4 @@
 - id: SQSK-STAT-CAL-001
   description: Reported 95 % intervals cover the true distinct count at the nominal rate
   tests: [crates/sqsk-core/tests/calibration.rs]
-  verification: {status: verified, evidence: ["intervals_cover_at_nominal_rate: ELL, HLL, ULL, HLL++, Theta, bottom-k, SetSketch1/2 at n = 5000 and 200000, 400 trials each, coverage 0.932-0.993 (within 4 binomial SE of 0.95); ELL is conservative (0.993) at n = 5000"]}
+  verification: {status: verified, evidence: ["intervals_cover_at_nominal_rate: ELL, HLL, ULL, HLL++, Theta, bottom-k, SetSketch1/2 at n = 10 to 200000, 400 trials each: within 4 binomial SE of 0.95 for n >= 5000 (0.932-0.993); at small n never under-covering (conservative up to 1.000, e.g. HLL++ linear counting, SetSketch2); exact counts exact"]}

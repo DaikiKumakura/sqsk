@@ -70,9 +70,10 @@ Each ADR records a consequential decision, its rationale and status.
 - The authors' published code is licensed for internal, non-commercial viewing only and forbids modification, distribution and combination with other software. It was not read beyond its licence header and is not used, not even to generate fixtures.
 - SQSK implements SetSketch1/2 from the paper's equations (Ertl, PVLDB 14(11), 2021: Algorithm 1, Eq. 7, 8, 12, 14, 18). Choices the paper leaves open are SQSK's own and part of the format: the per-element random stream is SplitMix64 seeded with the 64-bit element hash, one draw per value then one per register index; Exp(a) by inversion of a uniform on (0, 1] with 53-bit resolution; register indices by Lemire's multiply-shift reduction. Sketches are therefore not interchangeable with other SetSketch implementations.
 - Verification is statistical, not parity: the optimised update equals the naive algorithm exactly; merge equals direct sketching exactly; cardinality RMSE matches the paper's RSD; joint Jaccard RMSE matches the Fisher-information bound.
+- The update compares only the integer register value `k` with `K_low` (never the float `x` with `b^-K_low`), so the result cannot depend on insertion history through rounding.
 - Registers depend on IEEE-754 `ln`/`exp` of the platform's libm; a last-bit difference can flip a register only when a value falls within one ulp of a bucket boundary (probability about 2^-50 per update).
 - The descriptor/block consistency check on read ignores derived informational parameters (`theoretical_rse`): a golden file written with the GNU toolchain was rejected by the MSVC build because `ln` differs in the last bit.
-- Parameters are restricted to `1 < b <= 2`, the range where the paper's estimators and the concavity of the joint likelihood hold. The CLI uses the paper's example `b = 1.001`, `a = 20`, `q = 65534`.
+- Parameters are restricted to `1.001 <= b <= 2`; the lower bound keeps the Eq. 18 series finite on untrusted input (review 2026-12-10: b = 1 + 2^-40 hung the estimator), and the range where the paper's estimators and the concavity of the joint likelihood hold. The CLI uses the paper's example `b = 1.001`, `a = 20`, `q = 65534`.
 
 ## ADR-0014 — Fuzzing
 - Status: accepted (owner decision, 2026-12-10).

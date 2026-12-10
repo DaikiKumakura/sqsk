@@ -6,6 +6,7 @@
 - `spec/metadata.schema.json` (JSON Schema 2020-12) for container metadata, validated against every producer path.
 - Golden containers in `tests/golden/` that later releases must keep reading identically.
 - Calibration test: reported 95 % intervals cover the true count at the nominal rate for every cardinality sketch.
+- Pre-release review: SetSketch base now >= 1.001 (a crafted base just above 1 made the estimator loop for hours); the update compares integer register values only; the joint ML search brackets on a grid first; fuzzing has a per-input timeout.
 - Robustness: property tests for corrupted payloads and containers, cargo-fuzz targets (`fuzz/`) and a weekly fuzzing workflow.
 - Fixed: descriptor parameters are compared in canonical form (integral floats).
 

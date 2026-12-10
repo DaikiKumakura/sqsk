@@ -11,9 +11,11 @@
 //! - The per-element random stream is SplitMix64 seeded with the element's
 //!   64-bit hash: one draw for each value, then one for each register index
 //!   (Lemire's multiply-shift range reduction over the remaining positions).
-//! - Early termination with the lower bound `K_low` (refreshed after `m`
-//!   register increments) never changes the result, so a sketch is a pure
-//!   function of the element set: merge (register-wise max) is exact.
+//! - Early termination when the register value `k` falls to the lower bound
+//!   `K_low` (refreshed after `m` register increments) never changes the
+//!   result: `k` is non-increasing in `j` and is the only quantity compared,
+//!   so a sketch is a pure function of the element set and merge
+//!   (register-wise max) is exact.
 //! - Cardinality: Eq. 18 (Eq. 12 with corrections for registers at 0 and
 //!   `q + 1`); relative standard error
 //!   `sqrt(((b + 1) / (b - 1) * ln b - 1) / m)`.
@@ -27,6 +29,9 @@ use sqsk_types::{
     Cardinality, Estimate, EstimateStatus, InsertHash, Mergeable, Sketch, SketchError,
     relative_interval,
 };
+
+/// Smallest accepted base (the paper's recommended value).
+pub const MIN_B: f64 = 1.001;
 
 /// SetSketch variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +47,9 @@ pub enum Variant {
 pub struct Params {
     /// Number of registers, `1..=2^20`.
     pub m: u32,
-    /// Base, `1 < b <= 2` (the range the paper's estimators cover).
+    /// Base, `1.001 <= b <= 2`: the paper's estimators cover `b <= 2`, and the
+    /// lower bound keeps the Eq. 18 series (about `ln(10^18) / ln b` terms)
+    /// bounded for untrusted input.
     pub b: f64,
     /// Rate of the exponential distribution, `a > 0`.
     pub a: f64,
@@ -67,8 +74,8 @@ impl Params {
         if self.m == 0 || self.m > 1 << 20 {
             return bad(format!("m = {} outside 1..=2^20", self.m));
         }
-        if !(self.b > 1.0 && self.b <= 2.0) {
-            return bad(format!("b = {} outside (1, 2]", self.b));
+        if !(self.b >= MIN_B && self.b <= 2.0) {
+            return bad(format!("b = {} outside [{MIN_B}, 2]", self.b));
         }
         if !(self.a > 0.0 && self.a.is_finite()) {
             return bad(format!("a = {} must be positive and finite", self.a));
@@ -88,7 +95,6 @@ pub struct SetSketch {
     ln_b: f64,
     registers: Vec<u16>,
     k_low: u16,
-    x_low: f64,
     w: u32,
     perm: Vec<u32>,
     undo: Vec<(u32, u32)>,
@@ -110,7 +116,6 @@ impl SetSketch {
             ln_b: p.b.ln(),
             registers: vec![0; p.m as usize],
             k_low: 0,
-            x_low: 1.0,
             w: 0,
             perm: (0..p.m).collect(),
             undo: Vec::new(),
@@ -154,7 +159,6 @@ impl SetSketch {
 
     fn refresh_low(&mut self) {
         self.k_low = self.registers.iter().copied().min().unwrap_or(0);
-        self.x_low = (-(self.k_low as f64) * self.ln_b).exp();
         self.w = 0;
     }
 
@@ -183,9 +187,6 @@ impl SetSketch {
                     -(hi - u * (hi - lo)).ln() / a
                 }
             };
-            if x > self.x_low {
-                break;
-            }
             let kf = (1.0 - x.ln() / self.ln_b).floor();
             let k = if kf.is_nan() {
                 0
@@ -335,9 +336,20 @@ impl SetSketch {
             let (pp, pm) = (pb(u - v * jj), pb(v - u * jj));
             term(dp, pp) + term(dm, pm) + term(d0, 1.0 - pp - pm)
         };
-        // The log-likelihood is concave on [0, min(u/v, v/u)] for b <= e:
-        // golden-section search.
-        let (mut lo, mut hi) = (0.0f64, (u / v).min(v / u));
+        // The log-likelihood is concave on [0, min(u/v, v/u)] for b <= e.
+        // A grid bracket first (robust where it is -inf near the edges), then
+        // golden-section search inside the bracket.
+        let jmax = (u / v).min(v / u);
+        const GRID: usize = 64;
+        let gx = |i: usize| jmax * i as f64 / GRID as f64;
+        let ibest = (0..=GRID)
+            .max_by(|&i, &k| {
+                ll(gx(i))
+                    .partial_cmp(&ll(gx(k)))
+                    .unwrap_or(std::cmp::Ordering::Less)
+            })
+            .unwrap_or(0);
+        let (mut lo, mut hi) = (gx(ibest.saturating_sub(1)), gx((ibest + 1).min(GRID)));
         let g = (5f64.sqrt() - 1.0) / 2.0;
         let (mut c, mut d) = (hi - g * (hi - lo), lo + g * (hi - lo));
         let (mut fc, mut fd) = (ll(c), ll(d));
@@ -357,7 +369,7 @@ impl SetSketch {
             }
         }
         let mut best = 0.5 * (lo + hi);
-        for edge in [0.0, (u / v).min(v / u)] {
+        for edge in [0.0, jmax, gx(ibest)] {
             if ll(edge) > ll(best) {
                 best = edge;
             }

@@ -127,6 +127,15 @@ fn merge_is_exact_and_order_free() {
         )
         .is_err()
     );
+    // A base just above 1 would make the Eq. 18 series effectively endless.
+    let tiny_b = f64::from_bits(1f64.to_bits() + 1000);
+    let p = Params {
+        m: 2,
+        b: tiny_b,
+        a: 20.0,
+        q: 10,
+    };
+    assert!(SetSketch::from_registers(Variant::One, p, &[0, 1]).is_err());
 }
 
 fn stats(est: &[f64], n: f64) -> (f64, f64) {
