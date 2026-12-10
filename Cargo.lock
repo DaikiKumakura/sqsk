@@ -1143,7 +1143,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sqsk-bottomk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "jsonschema",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-exact"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "sqsk-types",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-exaloglog"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1211,14 +1211,14 @@ dependencies = [
 
 [[package]]
 name = "sqsk-fastx"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "sqsk-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crc32c",
  "flate2",
@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-fracminhash"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-hash"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hmac",
  "proptest",
@@ -1252,7 +1252,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-hllpp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1262,7 +1262,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-hyperloglog"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "ruzstd",
@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-profile"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-setsketch"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1301,7 +1301,7 @@ dependencies = [
 
 [[package]]
 name = "sqsk-theta"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -1311,11 +1311,11 @@ dependencies = [
 
 [[package]]
 name = "sqsk-types"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "sqsk-ultraloglog"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "serde_json",

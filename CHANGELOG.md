@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-10
 - SetSketch1 and SetSketch2 (`ss1[:m]`, `ss2[:m]`, blocks 0x0203/0x0204) with the corrected cardinality estimator and joint maximum-likelihood Jaccard in `compare`; implemented from Ertl (2021) and verified statistically (no usable reference implementation).
 - Release builds check integer overflow. Fixed a panic (debug) on a crafted ExaLogLog payload found by fuzzing and two intermediate underflows with correct wrapped results.
 - `spec/metadata.schema.json` (JSON Schema 2020-12) for container metadata, validated against every producer path.
