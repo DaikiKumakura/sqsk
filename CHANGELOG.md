@@ -2,6 +2,7 @@
 
 ## Unreleased
 - SetSketch1 and SetSketch2 (`ss1[:m]`, `ss2[:m]`, blocks 0x0203/0x0204) with the corrected cardinality estimator and joint maximum-likelihood Jaccard in `compare`; implemented from Ertl (2021) and verified statistically (no usable reference implementation).
+- Release builds check integer overflow. Fixed a panic (debug) on a crafted ExaLogLog payload found by fuzzing and two intermediate underflows with correct wrapped results.
 - Robustness: property tests for corrupted payloads and containers, cargo-fuzz targets (`fuzz/`) and a weekly fuzzing workflow.
 - Fixed: descriptor parameters are compared in canonical form (integral floats).
 

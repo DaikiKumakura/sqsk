@@ -88,6 +88,14 @@ fn check_payload(block_type: u16, data: &[u8]) {
     }
 }
 
+/// Inputs found by coverage-guided fuzzing (fuzz/), kept as regressions.
+#[test]
+fn fuzz_regressions() {
+    // ExaLogLog with p + t overflowing u8 in an error message.
+    let crash = [1u8, 1, 1, 0, 255, 255, 255, 247, 0, 247];
+    check_payload(u16::from_le_bytes([crash[0], crash[1]]), &crash[2..]);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("SQSK_PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(2000), ..ProptestConfig::default() })]
 

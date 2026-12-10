@@ -121,7 +121,9 @@ impl UltraLogLog {
             j += 1;
             for k in 1..k_upper {
                 if other.regs[j] != 0 {
-                    prefix |= 1u64 << (k.leading_zeros() + u32::from(other.p) - 1);
+                    // hash4j relies on Java's shift semantics (amount mod 64):
+                    // the amount is always >= 64 here.
+                    prefix |= 1u64.wrapping_shl(k.leading_zeros() + u32::from(other.p) - 1);
                 }
                 j += 1;
             }

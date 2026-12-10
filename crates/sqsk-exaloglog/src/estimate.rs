@@ -70,7 +70,7 @@ impl MlCoefficients {
                     let lo = 1.max(u.saturating_sub(d));
                     for v in lo..u {
                         let j = cfg.phi(v);
-                        if r & (1u64 << (d - u + v)) == 0 {
+                        if r & (1u64 << (d + v - u)) == 0 {
                             alpha += 1u128 << (q - j);
                         } else {
                             beta[j as usize] += 1;

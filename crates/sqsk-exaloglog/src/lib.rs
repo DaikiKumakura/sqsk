@@ -43,7 +43,7 @@ impl ExaLogLogConfig {
         if u32::from(p) + u32::from(t) > TOKEN_V {
             return Err(SketchError::InvalidParameter(format!(
                 "p + t = {} > {TOKEN_V}",
-                p + t
+                u32::from(p) + u32::from(t)
             )));
         }
         if 6 + u32::from(t) + u32::from(d) > 64 {

@@ -19,5 +19,9 @@ todo = "deny"
 unimplemented = "deny"
 
 [profile.release]
+# Integer overflow aborts instead of wrapping silently: a wrong estimate is
+# worse than an error for this tool, and tests (`cargo test --release`) catch
+# overflows only with this on (ADR-0014).
+overflow-checks = true
 lto = "thin"
 codegen-units = 1

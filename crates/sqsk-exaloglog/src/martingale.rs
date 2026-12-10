@@ -37,7 +37,7 @@ impl MartingaleExaLogLog {
         let mut acc = alpha_contrib_scaled(cfg, u);
         if u >= 2 {
             for v in 1.max(u.saturating_sub(d))..u {
-                if r & (1u64 << (d - u + v)) == 0 {
+                if r & (1u64 << (d + v - u)) == 0 {
                     acc += 1u128 << (q - cfg.phi(v));
                 }
             }
