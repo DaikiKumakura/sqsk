@@ -11,7 +11,7 @@ python3 "$here/gen_alignment_input.py" > "$out/input.sam"
 samtools view --no-PG -b -o "$out/input.bam" "$out/input.sam"
 # Default samtools fastq: excludes secondary and supplementary (-F 0x900),
 # restores the original orientation of reverse-strand reads, appends /1 /2.
-samtools fastq --no-PG "$out/input.bam" > "$out/expected.fastq"
-printf '{"reference":"samtools","version":"%s","generator":"scripts/reference/gen_alignment_vectors.sh","command":"samtools fastq --no-PG input.bam"}\n' \
+samtools fastq "$out/input.bam" > "$out/expected.fastq"
+printf '{"reference":"samtools","version":"%s","generator":"scripts/reference/gen_alignment_vectors.sh","command":"samtools fastq input.bam"}\n' \
   "$(samtools --version | sed -n 1p | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
