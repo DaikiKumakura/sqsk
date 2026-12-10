@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1 — 2026-12-10
+- Metadata only: `CITATION.cff` gives a single license string so that Zenodo can archive the release (0.3.0 was rejected). The code is identical to 0.3.0 and remains dual-licensed MIT OR Apache-2.0.
+
 ## 0.3.0 — 2026-12-10
 - SetSketch1 and SetSketch2 (`ss1[:m]`, `ss2[:m]`, blocks 0x0203/0x0204) with the corrected cardinality estimator and joint maximum-likelihood Jaccard in `compare`; implemented from Ertl (2021) and verified statistically (no usable reference implementation).
 - Release builds check integer overflow. Fixed a panic (debug) on a crafted ExaLogLog payload found by fuzzing and two intermediate underflows with correct wrapped results.
