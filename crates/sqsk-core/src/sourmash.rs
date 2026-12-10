@@ -250,6 +250,7 @@ pub fn from_signature_bytes(raw: &[u8], ksize: Option<usize>) -> Result<SketchSe
         seed,
         record_file_name: false,
         alignment_filter: Default::default(),
+        reference: None,
     };
     let mut set = SketchSet::new_empty(&cfg)?;
     set.sketches = sketches;

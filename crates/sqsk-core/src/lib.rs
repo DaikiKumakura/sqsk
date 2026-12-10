@@ -675,6 +675,9 @@ pub struct BuildConfig {
     pub record_file_name: bool,
     /// SAM/BAM record filter (default keeps every primary record).
     pub alignment_filter: sqsk_alignment::Filter,
+    /// Reference FASTA for variant-allele left alignment (trim-only if
+    /// absent).
+    pub reference: Option<String>,
 }
 
 impl BuildConfig {
@@ -694,6 +697,7 @@ impl BuildConfig {
             seed: 0,
             record_file_name: false,
             alignment_filter: sqsk_alignment::Filter::default(),
+            reference: None,
         }
     }
 }
@@ -737,6 +741,36 @@ impl SketchSet {
 
     /// Stream a FASTA/FASTQ input (path or `-`) into the sketches.
     pub fn build(cfg: &BuildConfig, path: &str) -> Result<Self, Error> {
+        // variant-allele: the reference (if any) fixes the profile.
+        let mut resolved = cfg.clone();
+        let reference = match (&cfg.profile, &cfg.reference) {
+            (Profile::VariantAllele { reference: want }, Some(rp)) => {
+                let ri = sqsk_io::open(rp).map_err(|e| Error::Input(format!("{rp}: {e}")))?;
+                let r = sqsk_variant::Reference::from_fasta(ri.reader)
+                    .map_err(|e| Error::Input(format!("{rp}: {e}")))?;
+                if want.as_ref().is_some_and(|w| w != r.digest()) {
+                    return Err(Error::Config(format!(
+                        "{rp}: reference content differs from the profile's reference"
+                    )));
+                }
+                resolved.profile = Profile::VariantAllele {
+                    reference: Some(r.digest().into()),
+                };
+                Some(r)
+            }
+            (Profile::VariantAllele { reference: Some(_) }, None) => {
+                return Err(Error::Config(
+                    "this variant-allele profile needs its reference FASTA".into(),
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(Error::Config(
+                    "--reference applies only to the variant-allele profile".into(),
+                ));
+            }
+            _ => None,
+        };
+        let cfg = &resolved;
         let mut input = sqsk_io::open(path).map_err(|e| Error::Input(format!("{path}: {e}")))?;
         let mut set = Self::new(cfg)?;
         let compression = input.compression;
@@ -745,7 +779,35 @@ impl SketchSet {
         let mut buf = Vec::new();
         let in_err = |e: &dyn std::fmt::Display| Error::Input(format!("{path}: {e}"));
         let head = input.reader.fill_buf().map_err(|e| in_err(&e))?;
-        let media_type = if let Some(kind) = sqsk_alignment::sniff(head) {
+        let media_type = if let Some(kind) = sqsk_variant::sniff(head) {
+            if !set.profile.needs_variants() {
+                return Err(in_err(&format!(
+                    "VCF/BCF input needs the variant-allele profile (not {})",
+                    set.profile.id()
+                )));
+            }
+            if !cfg.alignment_filter.is_default() {
+                return Err(in_err(&"record filters apply only to SAM or BAM input"));
+            }
+            let mut reader =
+                sqsk_variant::VariantReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
+            while let Some(a) = reader
+                .next_allele(reference.as_ref())
+                .map_err(|e| in_err(&e))?
+            {
+                a.encode(&mut buf);
+                set.add_element(&buf);
+            }
+            let st = reader.stats();
+            set.stats.records += st.records;
+            set.stats.filtered += st.skipped;
+            kind.media_type()
+        } else if set.profile.needs_variants() {
+            return Err(in_err(&format!(
+                "the {} profile needs VCF or BCF input",
+                set.profile.id()
+            )));
+        } else if let Some(kind) = sqsk_alignment::sniff(head) {
             // SAM/BAM: reads in their original orientation (sqsk-alignment).
             let mut reader = sqsk_alignment::AlignmentReader::new(kind, input.reader)
                 .map_err(|e| in_err(&e))?
@@ -1669,6 +1731,12 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
         "read-id" => Profile::ReadId {
             namespace: d["parameters"]["namespace"].as_str()?.into(),
             split_mate_suffix: d["parameters"]["split_mate_suffix"].as_bool()?,
+        },
+        "variant-allele" => Profile::VariantAllele {
+            reference: match &d["parameters"]["reference_sha256"] {
+                Value::Null => None,
+                v => Some(v.as_str()?.to_string()),
+            },
         },
         "alignment-position" => Profile::AlignmentPosition {
             anchor: match d["parameters"]["anchor"].as_str()? {

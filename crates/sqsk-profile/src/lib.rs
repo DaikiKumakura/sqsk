@@ -83,6 +83,12 @@ pub enum Profile {
         /// Which coordinate is the position.
         anchor: Anchor,
     },
+    /// Normalised biallelic alleles from VCF/BCF (ADR-0023).
+    VariantAllele {
+        /// SHA-256 of the reference content when alleles are left-aligned
+        /// against it; `None` for trim-only normalisation.
+        reference: Option<String>,
+    },
 }
 
 /// Position of an alignment used by [`Profile::AlignmentPosition`].
@@ -143,7 +149,13 @@ impl Profile {
             Self::ReadId { .. } => "read-id",
             Self::SourmashDna { .. } => "sourmash-dna",
             Self::AlignmentPosition { .. } => "alignment-position",
+            Self::VariantAllele { .. } => "variant-allele",
         }
+    }
+
+    /// Whether elements come from variant records (VCF/BCF input).
+    pub fn needs_variants(&self) -> bool {
+        matches!(self, Self::VariantAllele { .. })
     }
 
     /// Whether elements come from alignment records (SAM/BAM input).
@@ -182,6 +194,10 @@ impl Profile {
             Self::AlignmentPosition { anchor } => {
                 format!("sqsk/alignment-position/v1/anchor={}", anchor.name())
             }
+            Self::VariantAllele { reference } => match reference {
+                Some(d) => format!("sqsk/variant-allele/v1/left-aligned/reference-sha256={d}"),
+                None => "sqsk/variant-allele/v1/trim-only".into(),
+            },
         }
     }
 
@@ -284,6 +300,30 @@ impl Profile {
                 d["parameters"] = json!({"anchor": anchor.name()});
                 d
             }
+            Self::VariantAllele { reference } => {
+                let mut d = common(
+                    "normalised biallelic allele (one per ALT of each record)",
+                    "contig bytes, 0x00, 1-based position as 8-byte little-endian, REF bytes, 0x00, ALT bytes (upper case)",
+                    json!({"split": "multiallelic records split into one allele per ALT (bcftools norm -m-any)",
+                    "normalization": if reference.is_some() { "left-aligned" } else { "trim-only" },
+                    "rules": if reference.is_some() {
+                        "REF checked against the reference (mismatch is an error); trimmed and left-aligned as bcftools norm -f"
+                    } else {
+                        "common trailing then leading bases removed while both alleles keep a base; not left-aligned, so equivalent indels in repeats can differ"
+                    }}),
+                    "missing, '*', symbolic and breakend alleles are skipped and counted as filtered; FILTER is not applied",
+                    "forward strand of the reference",
+                );
+                d["input_format_constraints"] = json!(["VCF", "BCF"]);
+                d["reference_requirements"] = match reference {
+                    Some(r) => json!(format!(
+                        "reference with content SHA-256 {r} (names and upper-case sequences)"
+                    )),
+                    None => json!("none (trim-only)"),
+                };
+                d["parameters"] = json!({"reference_sha256": reference});
+                d
+            }
         }
     }
 
@@ -343,6 +383,9 @@ impl Profile {
             }
             Self::AlignmentPosition { .. } => Err(ProfileError(
                 "the alignment-position profile needs SAM or BAM input".into(),
+            )),
+            Self::VariantAllele { .. } => Err(ProfileError(
+                "the variant-allele profile needs VCF or BCF input".into(),
             )),
             Self::ReadId {
                 namespace,

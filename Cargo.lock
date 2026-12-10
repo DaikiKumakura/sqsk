@@ -835,6 +835,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "noodles-bcf"
+version = "0.96.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a5a4da410d3394ef5ef013aa60ebf272ced63b51796f56d7a8fedc8779b1469"
+dependencies = [
+ "indexmap",
+ "memchr",
+ "noodles-bgzf",
+ "noodles-core",
+ "noodles-csi",
+ "noodles-vcf",
+]
+
+[[package]]
 name = "noodles-bgzf"
 version = "0.54.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -883,6 +897,34 @@ dependencies = [
  "noodles-bgzf",
  "noodles-core",
  "noodles-csi",
+]
+
+[[package]]
+name = "noodles-tabix"
+version = "0.70.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "490be63e87d9947d832d0ef978f70ec2e31c05c917e0b7b57aa1256f0a74c13c"
+dependencies = [
+ "bstr",
+ "indexmap",
+ "noodles-bgzf",
+ "noodles-core",
+ "noodles-csi",
+]
+
+[[package]]
+name = "noodles-vcf"
+version = "0.98.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf2bbb192cc3ba0b62d5cf8f63eb46b58bd87caeaba9b750a8f81be4de7b5f3b"
+dependencies = [
+ "indexmap",
+ "memchr",
+ "noodles-bgzf",
+ "noodles-core",
+ "noodles-csi",
+ "noodles-tabix",
+ "percent-encoding",
 ]
 
 [[package]]
@@ -1400,6 +1442,7 @@ dependencies = [
  "sqsk-theta",
  "sqsk-types",
  "sqsk-ultraloglog",
+ "sqsk-variant",
 ]
 
 [[package]]
@@ -1574,6 +1617,18 @@ dependencies = [
  "sqsk-exaloglog",
  "sqsk-hash",
  "sqsk-types",
+]
+
+[[package]]
+name = "sqsk-variant"
+version = "0.4.0"
+dependencies = [
+ "flate2",
+ "noodles-bcf",
+ "noodles-vcf",
+ "proptest",
+ "sqsk-fastx",
+ "sqsk-hash",
 ]
 
 [[package]]

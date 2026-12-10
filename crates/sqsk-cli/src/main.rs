@@ -39,6 +39,8 @@ enum ProfileName {
     SourmashDna,
     /// Mapping position and strand of mapped primary alignments (SAM/BAM).
     AlignmentPosition,
+    /// Normalised alleles from VCF/BCF (left-aligned with --reference, else trim-only).
+    VariantAllele,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -68,7 +70,7 @@ impl From<CodecName> for Codec {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Sketch a FASTA/FASTQ/SAM/BAM file (plain, gzip, BGZF or zstd; `-` for stdin).
+    /// Sketch a FASTA/FASTQ/SAM/BAM/VCF/BCF file (plain, gzip, BGZF or zstd; `-` for stdin).
     Build {
         /// Input file or `-`.
         input: String,
@@ -93,6 +95,9 @@ enum Command {
         /// Position used by alignment-position.
         #[arg(long, value_enum, default_value = "five-prime")]
         anchor: AnchorName,
+        /// Reference FASTA for variant-allele: REF is checked and alleles are left-aligned.
+        #[arg(long)]
+        reference: Option<String>,
         /// SAM/BAM: drop duplicate records (FLAG 0x400).
         #[arg(long)]
         exclude_duplicates: bool,
@@ -407,6 +412,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
             exclude_qcfail,
             min_mapq,
             read_group,
+            reference,
             sketches,
             seed,
             codec,
@@ -431,6 +437,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                     split_mate_suffix: !keep_mate_suffix,
                 },
                 ProfileName::SourmashDna => Profile::SourmashDna { k: kmer },
+                ProfileName::VariantAllele => Profile::VariantAllele { reference: None },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {
                         AnchorName::FivePrime => sqsk_profile::Anchor::FivePrime,
@@ -472,6 +479,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                     min_mapq,
                     read_group,
                 },
+                reference,
             };
             let output = match output {
                 Some(o) => o,

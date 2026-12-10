@@ -47,6 +47,7 @@ fn valid() -> &'static Valid {
             seed: 0,
             record_file_name: false,
             alignment_filter: Default::default(),
+            reference: None,
         };
         let mut g = sqsk_hash::SplitMix64::new(5);
         let seq: String = (0..400)

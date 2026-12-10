@@ -178,6 +178,11 @@
   implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
   tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["filtered_reads_equal_samtools_view_filters: equal to samtools 1.25 view -F 0x600 -q 20 -e '[RG]==\"rg1\"' | fastq", "filtered_positions_equal_bedtools", "record_filters_match_samtools_and_are_recorded (ADR-0022)"]}
+- id: SQSK-BIO-008
+  description: VCF/BCF input and the variant-allele profile (multiallelic split; left-aligned with a checked reference, or trim-only)
+  implementation: [crates/sqsk-variant/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-variant/tests/variant.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["left_aligned_alleles_equal_bcftools_norm_with_reference: VCF and BCF alleles equal bcftools 1.25 norm -m-any -f -c e (ADR-0023)", "trim_only_is_bcftools_split_trimmed_and_left_aligns_to_the_reference_result", "ref_mismatch_and_unknown_contig_are_errors", "symbolic_and_breakend_alleles_are_skipped", "corrupted_input_never_panics", "variant_allele_profile_matches_bcftools"]}
 - {id: SQSK-BIO-003, description: "Remaining formats (CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 

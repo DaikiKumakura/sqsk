@@ -1,0 +1,351 @@
+//! VCF/BCF input and allele normalisation (ADR-0023).
+//!
+//! Each record is split into one biallelic allele per ALT (as `bcftools norm
+//! -m-any`). Each allele is then normalised:
+//! - with a reference FASTA: REF is checked against the reference (a
+//!   mismatch is an error, as `bcftools norm -c e`), then the allele is
+//!   trimmed and left-aligned (Tan, Abecasis and Kang 2015), as `bcftools
+//!   norm -f`;
+//! - without one (trim-only): common trailing then leading bases are
+//!   removed while both alleles keep at least one base; no left shift.
+//!
+//! Missing (`.`), overlapping-deletion (`*`), symbolic (`<...>`) and
+//! breakend alleles have no sequence-level identity here; they are skipped
+//! and counted.
+
+#![forbid(unsafe_code)]
+
+use noodles_bcf as bcf;
+use noodles_vcf as vcf;
+use sqsk_hash::Sha256Stream;
+use std::collections::HashMap;
+use std::fmt;
+use std::io::{self, BufRead};
+use vcf::variant::RecordBuf;
+
+/// Variant container kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Text VCF.
+    Vcf,
+    /// BCF (after BGZF decompression).
+    Bcf,
+}
+
+impl Kind {
+    /// Media type used in metadata.
+    pub fn media_type(self) -> &'static str {
+        match self {
+            Self::Vcf => "text/x-vcf",
+            Self::Bcf => "application/x-bcf",
+        }
+    }
+}
+
+/// Recognise decompressed VCF (`##fileformat=VCF`) or BCF (`BCF\x02`).
+pub fn sniff(head: &[u8]) -> Option<Kind> {
+    if head.starts_with(b"BCF\x02") {
+        Some(Kind::Bcf)
+    } else if head.starts_with(b"##fileformat=VCF") {
+        Some(Kind::Vcf)
+    } else {
+        None
+    }
+}
+
+/// Error reading or normalising variants.
+#[derive(Debug)]
+pub struct VariantError(pub String);
+
+impl fmt::Display for VariantError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for VariantError {}
+
+impl From<io::Error> for VariantError {
+    fn from(e: io::Error) -> Self {
+        Self(e.to_string())
+    }
+}
+
+/// Reference sequences by name (first header token), upper case.
+#[derive(Debug, Clone, Default)]
+pub struct Reference {
+    contigs: HashMap<String, Vec<u8>>,
+    digest: String,
+}
+
+impl Reference {
+    /// Read a FASTA reference. Its digest is the SHA-256 of
+    /// `>name\nSEQUENCE\n` per contig in file order (names and upper-case
+    /// sequences only), so line wrapping, descriptions, case and
+    /// compression do not change it.
+    pub fn from_fasta(reader: Box<dyn BufRead>) -> Result<Self, VariantError> {
+        let mut r = sqsk_fastx::Reader::new(reader);
+        let mut rec = sqsk_fastx::Record::default();
+        let mut contigs = HashMap::new();
+        let mut h = Sha256Stream::new();
+        while r
+            .next_record(&mut rec)
+            .map_err(|e| VariantError(format!("reference: {e}")))?
+        {
+            let name = String::from_utf8_lossy(rec.id()).into_owned();
+            let seq = rec.seq.to_ascii_uppercase();
+            h.update(b">");
+            h.update(name.as_bytes());
+            h.update(b"\n");
+            h.update(&seq);
+            h.update(b"\n");
+            if contigs.insert(name.clone(), seq).is_some() {
+                return Err(VariantError(format!(
+                    "reference: duplicate sequence {name}"
+                )));
+            }
+        }
+        if contigs.is_empty() {
+            return Err(VariantError("reference: no sequences".into()));
+        }
+        let digest = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        Ok(Self { contigs, digest })
+    }
+
+    /// SHA-256 (hex) of the canonical sequence content.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    /// Sequence of a contig (upper case), if present.
+    pub fn sequence(&self, name: &str) -> Option<&[u8]> {
+        self.contigs.get(name).map(Vec::as_slice)
+    }
+
+    fn contig(&self, name: &str) -> Result<&[u8], VariantError> {
+        self.contigs
+            .get(name)
+            .map(Vec::as_slice)
+            .ok_or_else(|| VariantError(format!("contig {name} not in the reference")))
+    }
+}
+
+/// A normalised biallelic allele.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Allele {
+    /// Contig name.
+    pub contig: String,
+    /// 1-based position of the first REF base.
+    pub pos: u64,
+    /// Reference allele (upper case).
+    pub reference: Vec<u8>,
+    /// Alternate allele (upper case).
+    pub alternate: Vec<u8>,
+}
+
+impl Allele {
+    /// Element encoding: contig, 0x00, position (8-byte little-endian),
+    /// REF, 0x00, ALT.
+    pub fn encode(&self, buf: &mut Vec<u8>) {
+        buf.clear();
+        buf.extend_from_slice(self.contig.as_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&self.pos.to_le_bytes());
+        buf.extend_from_slice(&self.reference);
+        buf.push(0);
+        buf.extend_from_slice(&self.alternate);
+    }
+}
+
+fn is_sequence(a: &str) -> bool {
+    !a.is_empty() && a.bytes().all(|b| b"ACGTNacgtn".contains(&b))
+}
+
+/// Normalise one biallelic allele. With `contig`, REF is checked and the
+/// allele left-aligned; without, it is trimmed only.
+pub fn normalize(
+    mut pos: u64,
+    reference: &[u8],
+    alternate: &[u8],
+    contig: Option<&[u8]>,
+) -> Result<(u64, Vec<u8>, Vec<u8>), VariantError> {
+    let mut r = reference.to_ascii_uppercase();
+    let mut a = alternate.to_ascii_uppercase();
+    if let Some(seq) = contig {
+        let start = (pos as usize)
+            .checked_sub(1)
+            .ok_or_else(|| VariantError("position 0".into()))?;
+        let found = seq.get(start..start + r.len());
+        if found != Some(&r[..]) {
+            return Err(VariantError(format!(
+                "REF {} at {pos} does not match the reference ({})",
+                String::from_utf8_lossy(&r),
+                found.map_or("beyond the sequence end".into(), |f| {
+                    String::from_utf8_lossy(f).into_owned()
+                })
+            )));
+        }
+        loop {
+            let mut changed = false;
+            if !r.is_empty() && !a.is_empty() && r.last() == a.last() {
+                r.pop();
+                a.pop();
+                changed = true;
+            }
+            if r.is_empty() || a.is_empty() {
+                if pos > 1 {
+                    pos -= 1;
+                    let b = seq[pos as usize - 1];
+                    r.insert(0, b);
+                    a.insert(0, b);
+                    changed = true;
+                } else {
+                    // At the contig start: pad with the following base.
+                    let b = seq[r.len()];
+                    r.push(b);
+                    a.push(b);
+                    break;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    } else {
+        while r.len() > 1 && a.len() > 1 && r.last() == a.last() {
+            r.pop();
+            a.pop();
+        }
+    }
+    while r.len() > 1 && a.len() > 1 && r[0] == a[0] {
+        r.remove(0);
+        a.remove(0);
+        pos += 1;
+    }
+    Ok((pos, r, a))
+}
+
+enum Inner {
+    Vcf(vcf::io::Reader<Box<dyn BufRead>>),
+    Bcf(bcf::io::Reader<Box<dyn BufRead>>),
+}
+
+/// Counts of records and alleles.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct VariantStats {
+    /// Records read.
+    pub records: u64,
+    /// Alleles emitted.
+    pub alleles: u64,
+    /// Alleles skipped (missing, `*`, symbolic, breakend).
+    pub skipped: u64,
+}
+
+/// Streaming reader of normalised alleles from VCF or BCF.
+pub struct VariantReader {
+    inner: Inner,
+    header: vcf::Header,
+    buf: RecordBuf,
+    pending: Vec<Allele>,
+    stats: VariantStats,
+}
+
+impl VariantReader {
+    /// Open decompressed VCF or BCF content and read its header.
+    pub fn new(kind: Kind, reader: Box<dyn BufRead>) -> Result<Self, VariantError> {
+        let (inner, header) = match kind {
+            Kind::Vcf => {
+                let mut r = vcf::io::Reader::new(reader);
+                let h = r.read_header()?;
+                (Inner::Vcf(r), h)
+            }
+            Kind::Bcf => {
+                let mut r = bcf::io::Reader::from(reader);
+                let h = r.read_header()?;
+                (Inner::Bcf(r), h)
+            }
+        };
+        Ok(Self {
+            inner,
+            header,
+            buf: RecordBuf::default(),
+            pending: Vec::new(),
+            stats: VariantStats::default(),
+        })
+    }
+
+    /// Counts so far.
+    pub fn stats(&self) -> VariantStats {
+        self.stats
+    }
+
+    /// Next normalised allele, or `None` at the end.
+    pub fn next_allele(
+        &mut self,
+        reference: Option<&Reference>,
+    ) -> Result<Option<Allele>, VariantError> {
+        loop {
+            if let Some(a) = self.pending.pop() {
+                self.stats.alleles += 1;
+                return Ok(Some(a));
+            }
+            let n = match &mut self.inner {
+                Inner::Vcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+                Inner::Bcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+            };
+            if n == 0 {
+                return Ok(None);
+            }
+            self.stats.records += 1;
+            let rec = self.stats.records;
+            let bad = |m: String| VariantError(format!("record {rec}: {m}"));
+            let contig = self.buf.reference_sequence_name().to_string();
+            let pos = self
+                .buf
+                .variant_start()
+                .map(|p| usize::from(p) as u64)
+                .ok_or_else(|| bad("no position".into()))?;
+            let refb = self.buf.reference_bases().to_string();
+            if !is_sequence(&refb) {
+                return Err(bad(format!("REF {refb:?} is not a nucleotide sequence")));
+            }
+            let seq = match reference {
+                Some(r) => Some(r.contig(&contig).map_err(|e| bad(e.0))?),
+                None => None,
+            };
+            let mut out = Vec::new();
+            for alt in self.buf.alternate_bases().as_ref() {
+                let Some(alt) = alt.as_deref() else {
+                    self.stats.skipped += 1;
+                    continue;
+                };
+                if alt == "*"
+                    || alt == "."
+                    || alt.starts_with('<')
+                    || alt.contains(['[', ']'])
+                    || alt.starts_with('.')
+                    || alt.ends_with('.')
+                {
+                    self.stats.skipped += 1;
+                    continue;
+                }
+                if !is_sequence(alt) {
+                    return Err(bad(format!("ALT {alt:?} is not a nucleotide sequence")));
+                }
+                let (p, r, a) =
+                    normalize(pos, refb.as_bytes(), alt.as_bytes(), seq).map_err(|e| bad(e.0))?;
+                out.push(Allele {
+                    contig: contig.clone(),
+                    pos: p,
+                    reference: r,
+                    alternate: a,
+                });
+            }
+            if self.buf.alternate_bases().as_ref().is_empty() {
+                self.stats.skipped += 1;
+            }
+            out.reverse();
+            self.pending = out;
+        }
+    }
+}

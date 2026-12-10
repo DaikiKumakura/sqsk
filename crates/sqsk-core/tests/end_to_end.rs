@@ -74,6 +74,7 @@ fn cfg() -> BuildConfig {
         seed: 0,
         record_file_name: false,
         alignment_filter: Default::default(),
+        reference: None,
     }
 }
 
@@ -321,6 +322,7 @@ fn sourmash_parity() {
             seed: 42,
             record_file_name: false,
             alignment_filter: Default::default(),
+            reference: None,
         };
         let set = SketchSet::build(&cfg, &input).unwrap();
         let AnySketch::FracMinHash(mh) = &set.sketches()[0] else {
@@ -444,6 +446,7 @@ fn sourmash_num_minhash_parity() {
             seed: 42,
             record_file_name: false,
             alignment_filter: Default::default(),
+            reference: None,
         };
         let build = |recs: &[String], name: &str| {
             SketchSet::build(&cfg, &write_tmp(name, recs.concat().as_bytes())).unwrap()
@@ -513,6 +516,7 @@ fn sourmash_import_of_real_signature() {
         seed: 42,
         record_file_name: false,
         alignment_filter: Default::default(),
+        reference: None,
     };
     let built = SketchSet::build(&cfg, &format!("{dir}input.fa")).unwrap();
     assert_eq!(imported.sketches(), built.sketches());
@@ -933,4 +937,59 @@ fn record_filters_match_samtools_and_are_recorded() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("only to SAM or BAM"), "{e}");
+}
+
+#[test]
+fn variant_allele_profile_matches_bcftools() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/variant/"
+    );
+    let distinct = |name: &str| -> usize {
+        std::fs::read_to_string(format!("{dir}{name}"))
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| l.split('\t').take(5).collect::<Vec<_>>())
+            .filter(|f| f[4] != "*" && f[4] != ".")
+            .map(|f| f.join("\t"))
+            .collect::<HashSet<_>>()
+            .len()
+    };
+    let mut c = cfg();
+    c.profile = Profile::VariantAllele { reference: None };
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    c.reference = Some(format!("{dir}ref.fa"));
+    let vcf = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
+    let bcf = SketchSet::build(&c, &format!("{dir}input.bcf")).unwrap();
+    assert_eq!(vcf.sketches(), bcf.sketches());
+    assert_eq!(
+        vcf.sketches()[0].estimate().value,
+        Some(distinct("expected_norm_ref.vcf") as f64)
+    );
+    assert!(matches!(
+        vcf.profile(),
+        Profile::VariantAllele { reference: Some(_) }
+    ));
+    assert_eq!(bcf.sources()[0].media_type, "application/x-bcf");
+    let back = SketchSet::from_bytes(&vcf.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), vcf.profile());
+    // Trim-only is a different profile: not comparable with left-aligned.
+    c.reference = None;
+    let trim = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
+    assert!(
+        trim.compare(&vcf)
+            .unwrap_err()
+            .to_string()
+            .contains("profiles differ")
+    );
+    // Wrong input kinds are refused.
+    let e = SketchSet::build(&c, &format!("{dir}ref.fa"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("needs VCF or BCF"), "{e}");
+    let e = SketchSet::build(&cfg(), &format!("{dir}input.vcf"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("needs the variant-allele profile"), "{e}");
 }
