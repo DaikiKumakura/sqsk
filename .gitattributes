@@ -4,3 +4,6 @@
 *.bam binary
 *.sam -text
 *.fastq -text
+*.bcf binary
+*.vcf -text
+*.fa -text
