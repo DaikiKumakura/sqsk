@@ -1,0 +1,30 @@
+name: reference-java25
+
+# Fixtures whose reference needs JDK 25 (datasketches-java 9.x). Runs on
+# demand and uploads the regenerated files, and on every push compares them
+# with the committed ones. JDK 25 exists only inside this job.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  countmin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: bash scripts/reference/gen_countmin_vectors.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: countmin-vectors
+          path: tests/reference-parity/countmin/vectors.json
+      - name: Compare with the committed fixture
+        if: github.event_name != 'workflow_dispatch'
+        run: git diff --exit-code -I '"java":' tests/reference-parity/countmin
