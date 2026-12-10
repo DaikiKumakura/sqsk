@@ -1,5 +1,7 @@
 # SQSK — Sequence Sketch
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25033877.svg)](https://doi.org/10.5281/zenodo.25033877)
+
 *Sketch once. Compare anywhere.*
 
 SQSK builds persistent, mergeable probabilistic sketches of biological datasets
@@ -96,3 +98,7 @@ cargo test --workspace --release
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
+
+## Citation
+
+Cite SQSK with the concept DOI [10.5281/zenodo.25033877](https://doi.org/10.5281/zenodo.25033877), which resolves to the latest release; each release also has its own DOI on Zenodo. `CITATION.cff` has the details.

@@ -8,6 +8,7 @@ authors:
 # The code is dual-licensed MIT OR Apache-2.0 (see LICENSE-MIT and
 # LICENSE-APACHE); Zenodo accepts a single license string here.
 license: Apache-2.0
+doi: 10.5281/zenodo.25033877
 repository-code: "https://github.com/DaikiKumakura/sqsk"
 version: 0.3.1
 date-released: "2026-12-10"
