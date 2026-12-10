@@ -11,17 +11,17 @@ exists in the current release. The machine-readable matrix with evidence is
 | HyperLogLog | complete (dense, improved raw, ML, merge, reduce) | — |
 | Exact small set | complete | exact frequency histogram 0.4 |
 | UltraLogLog | complete (ML, optimal FGRA, merge, downsize; hash4j parity) | — |
-| FracMinHash (DNA) + sourmash JSON export | complete (sourmash 4.9.4 parity) | protein/Dayhoff/HP, import, manifests, ZIP |
+| FracMinHash (DNA) + sourmash JSON export/import | complete (sourmash 4.9.4 parity) | protein/Dayhoff/HP, manifests, ZIP |
 | Theta | complete (union, intersection, A-not-B; DataSketches parity) | DataSketches binary format interop |
 | HyperLogLog++ | complete (sparse + normal, bias correction; zetasketch parity) | merge across precisions; zetasketch proto interop |
 | Bottom-k (sourmash num MinHash) | complete (sourmash parity) | — |
-| k-hash MinHash | not implemented | 0.2 |
+| k-hash MinHash | not implemented (deferred, ADR-0012) | — |
 | SetSketch1/2, joint estimation, uncertainty calibration | not implemented | 0.3 |
 | Count-Min, sampled spectrum, SpaceSaving, ProbMinHash, provenance DAG | not implemented | 0.4 |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | JSON Schema, golden fixtures, fuzzing 0.3 |
 | Input formats | FASTA, FASTQ (plain, gzip, BGZF, zstd, stdin) | SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow, bzip2, xz 0.5 |
 | Profiles | dna-kmer, read-sequence, read-id, sourmash-dna | remaining section 8.1 profiles 0.5 |
-| CLI | build, stats, inspect, verify, merge, compare, export-sourmash, completion | set algebra 0.2; remaining commands by 0.9 |
+| CLI | build, stats, inspect, verify, merge, compare, intersect, subtract, export-sourmash, import-sourmash, completion | remaining commands by 0.9 |
 | Python / R / C ABI / DuckDB | not implemented | 0.6 |
 | Catalog, index, cube | not implemented | 0.7 |
 | Remote I/O, distributed, workflow integrations | not implemented | 0.8 |

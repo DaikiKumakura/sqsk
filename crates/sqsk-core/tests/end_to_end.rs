@@ -455,3 +455,113 @@ fn sourmash_num_minhash_parity() {
         );
     }
 }
+
+#[test]
+fn sourmash_import_of_real_signature() {
+    use sqsk_core::sourmash::{from_signature_bytes, to_signature_json};
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/sourmash/"
+    );
+    let sig = std::fs::read(format!("{dir}input.sig")).unwrap();
+    // Two k-mer sizes: k must be chosen.
+    assert!(from_signature_bytes(&sig, None).is_err());
+    assert!(from_signature_bytes(&sig, Some(25)).is_err());
+    // Scaled (k = 21): identical to sketching the FASTA with the sourmash-dna profile.
+    let imported = from_signature_bytes(&sig, Some(21)).unwrap();
+    assert!(!imported.stats_known());
+    let cfg = BuildConfig {
+        profile: Profile::SourmashDna { k: 21 },
+        sketches: vec![SketchSpec::parse("fmh-abund:10").unwrap()],
+        hash: sqsk_hash::HashAlgorithm::SourmashMurmur64,
+        seed: 42,
+        record_file_name: false,
+    };
+    let built = SketchSet::build(&cfg, &format!("{dir}input.fa")).unwrap();
+    assert_eq!(imported.sketches(), built.sketches());
+    // Container round trip keeps the original record and unknown statistics.
+    let back = SketchSet::from_bytes(&imported.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.sketches(), imported.sketches());
+    assert!(!back.stats_known());
+    assert_eq!(back.summary()["exact"], serde_json::Value::Null);
+    // Export reproduces sourmash's md5sum.
+    let orig: serde_json::Value = serde_json::from_slice(&sig).unwrap();
+    let k21 = orig[0]["signatures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["ksize"] == 21)
+        .unwrap();
+    assert_eq!(
+        to_signature_json(&back, None).unwrap()[0]["signatures"][0]["md5sum"],
+        k21["md5sum"]
+    );
+    // Fixed-size (k = 31, num = 500) becomes bottom-k; gzip input is accepted.
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&sig).unwrap();
+    let b31 = from_signature_bytes(&gz.finish().unwrap(), Some(31)).unwrap();
+    let AnySketch::BottomK(b) = &b31.sketches()[0] else {
+        panic!()
+    };
+    assert_eq!(b.k(), 500);
+    // A corrupted hash is detected through the md5sum.
+    let text = String::from_utf8(sig)
+        .unwrap()
+        .replacen("184855674607744", "184855674607745", 1);
+    assert!(from_signature_bytes(text.as_bytes(), Some(21)).is_err());
+}
+
+#[test]
+fn intersection_and_difference() {
+    let mut c = cfg();
+    c.sketches = vec![
+        SketchSpec::parse("exact:1000000").unwrap(),
+        SketchSpec::parse("fmh:3").unwrap(),
+        SketchSpec::parse("theta:12").unwrap(),
+        SketchSpec::parse("ell").unwrap(),
+    ];
+    let a = random_fasta(21, 20, 600);
+    let b = random_fasta(22, 20, 600);
+    let shared = random_fasta(23, 10, 600);
+    let sa = SketchSet::build(&c, &write_tmp("ia.fa", format!("{a}{shared}").as_bytes())).unwrap();
+    let sb = SketchSet::build(&c, &write_tmp("ib.fa", format!("{b}{shared}").as_bytes())).unwrap();
+    let ss = SketchSet::build(&c, &write_tmp("is.fa", shared.as_bytes())).unwrap();
+    let (i, omitted) = sa.set_operation(&sb, SetOp::Intersection).unwrap();
+    assert_eq!(omitted, vec!["exaloglog"]);
+    assert!(!i.stats_known());
+    let (AnySketch::ExactSmallSet(ie), AnySketch::ExactSmallSet(se)) =
+        (&i.sketches()[0], &ss.sketches()[0])
+    else {
+        panic!()
+    };
+    // A ∩ B ⊇ shared; random 21-mers outside `shared` almost never coincide.
+    let shared_set: HashSet<u64> = se.hashes().collect();
+    assert!(shared_set.iter().all(|h| ie.hashes().any(|x| x == *h)));
+    let (AnySketch::FracMinHash(ifm), AnySketch::FracMinHash(sfm)) =
+        (&i.sketches()[1], &ss.sketches()[1])
+    else {
+        panic!()
+    };
+    // FracMinHash of A ∩ B equals the exact intersection sampled at the same scale.
+    let want: Vec<u64> = ie.hashes().filter(|&h| h <= sfm.max_hash()).collect();
+    assert_eq!(ifm.hashes().collect::<Vec<_>>(), want);
+    let (d, _) = sa.set_operation(&sb, SetOp::Difference).unwrap();
+    let AnySketch::ExactSmallSet(de) = &d.sketches()[0] else {
+        panic!()
+    };
+    let AnySketch::ExactSmallSet(ae) = &sa.sketches()[0] else {
+        panic!()
+    };
+    assert_eq!(
+        de.hashes().count() + ie.hashes().count(),
+        ae.hashes().count()
+    );
+    // Round trip of a derived set.
+    let back = SketchSet::from_bytes(&i.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.sketches(), i.sketches());
+    // Register-only sets cannot be intersected.
+    let mut r = cfg();
+    r.sketches = vec![SketchSpec::parse("hll").unwrap()];
+    let ra = SketchSet::build(&r, &write_tmp("ra.fa", a.as_bytes())).unwrap();
+    assert!(ra.set_operation(&ra, SetOp::Intersection).is_err());
+}

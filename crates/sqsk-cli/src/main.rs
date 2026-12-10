@@ -8,7 +8,7 @@
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
-use sqsk_core::{BuildConfig, Error, SketchSet, SketchSpec};
+use sqsk_core::{BuildConfig, Error, SetOp, SketchSet, SketchSpec};
 use sqsk_format::registry::Codec;
 use sqsk_format::{Limits, Reader};
 use sqsk_profile::{Profile, UPolicy};
@@ -161,6 +161,46 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Intersection A ∩ B of two compatible files (exact, fracminhash and theta sketches).
+    Intersect {
+        /// A.
+        a: PathBuf,
+        /// B.
+        b: PathBuf,
+        /// Output path.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Difference A \ B of two compatible files (exact, fracminhash and theta sketches).
+    Subtract {
+        /// A.
+        a: PathBuf,
+        /// B.
+        b: PathBuf,
+        /// Output path.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Import a sourmash signature (JSON, plain, gzip or zstd) as a .sqsk file.
+    ImportSourmash {
+        /// Signature file.
+        file: PathBuf,
+        /// k-mer size to import when the signature holds several.
+        #[arg(long, short = 'k')]
+        ksize: Option<usize>,
+        /// Output path.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Overwrite an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Print a shell completion script.
     Completion {
         /// Shell.
@@ -215,6 +255,37 @@ fn main() -> ExitCode {
             ExitCode::from(e.code)
         }
     }
+}
+
+/// An exact statistic for display, or `NA` when unknown (imported or derived sets).
+fn exact_field(s: &Value, key: &str) -> String {
+    match &s["exact"][key] {
+        Value::Null => "NA".to_string(),
+        v => v.to_string(),
+    }
+}
+
+fn set_operation(
+    a: &Path,
+    b: &Path,
+    output: &Path,
+    force: bool,
+    op: SetOp,
+) -> Result<(), CliError> {
+    let (ba, bb) = (read_file(a)?, read_file(b)?);
+    let digest = |x: &[u8]| hex(&x[x.len().saturating_sub(sqsk_format::FOOTER_LEN)..]);
+    let (sa, sb) = (SketchSet::from_bytes(&ba)?, SketchSet::from_bytes(&bb)?);
+    let (mut r, omitted) = sa.set_operation(&sb, op)?;
+    r.set_parents(vec![digest(&ba), digest(&bb)]);
+    write_atomic(output, &r.to_bytes(Codec::Zstd)?, force)?;
+    if !omitted.is_empty() {
+        eprintln!(
+            "sqsk: omitted sketches that cannot represent this operation: {}",
+            omitted.join(", ")
+        );
+    }
+    eprintln!("sqsk: wrote {}", output.display());
+    Ok(())
 }
 
 fn read_file(p: &Path) -> Result<Vec<u8>, CliError> {
@@ -380,9 +451,9 @@ fn run(cli: Cli) -> Result<(), CliError> {
                             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                             s["file"].as_str().unwrap_or(""),
                             s["profile"].as_str().unwrap_or(""),
-                            s["exact"]["records"],
-                            s["exact"]["elements"],
-                            s["exact"]["filtered_elements"],
+                            exact_field(s, "records"),
+                            exact_field(s, "elements"),
+                            exact_field(s, "filtered_elements"),
                             e["algorithm"].as_str().unwrap_or(""),
                             e["estimator"].as_str().unwrap_or(""),
                             e["status"].as_str().unwrap_or(""),
@@ -400,13 +471,16 @@ fn run(cli: Cli) -> Result<(), CliError> {
                         s["profile"].as_str().unwrap_or(""),
                         s["hash_domain"].as_str().unwrap_or("")
                     );
-                    println!("  records (exact)   {}", s["exact"]["records"]);
-                    println!("  bases (exact)     {}", s["exact"]["bases"]);
+                    println!("  records (exact)   {}", exact_field(s, "records"));
+                    println!("  bases (exact)     {}", exact_field(s, "bases"));
                     println!(
                         "  elements (exact)  {}  [with multiplicity]",
-                        s["exact"]["elements"]
+                        exact_field(s, "elements")
                     );
-                    println!("  filtered (exact)  {}", s["exact"]["filtered_elements"]);
+                    println!(
+                        "  filtered (exact)  {}",
+                        exact_field(s, "filtered_elements")
+                    );
                     for e in s["estimates"].as_array().expect("array") {
                         let value = e["value"].as_f64();
                         let line = match (value, e["interval"].as_object()) {
@@ -561,6 +635,33 @@ fn run(cli: Cli) -> Result<(), CliError> {
             } else {
                 write_atomic(&output, text.as_bytes(), force)?;
             }
+            Ok(())
+        }
+        Command::Intersect {
+            a,
+            b,
+            output,
+            force,
+        } => set_operation(&a, &b, &output, force, SetOp::Intersection),
+        Command::Subtract {
+            a,
+            b,
+            output,
+            force,
+        } => set_operation(&a, &b, &output, force, SetOp::Difference),
+        Command::ImportSourmash {
+            file,
+            ksize,
+            output,
+            force,
+        } => {
+            let set = sqsk_core::sourmash::from_signature_bytes(&read_file(&file)?, ksize)?;
+            write_atomic(&output, &set.to_bytes(Codec::Zstd)?, force)?;
+            eprintln!(
+                "sqsk: imported {} into {}",
+                file.display(),
+                output.display()
+            );
             Ok(())
         }
         Command::Completion { shell } => {

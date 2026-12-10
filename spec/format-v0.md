@@ -87,6 +87,8 @@ ECMAScript number formatting, minimal escaping), with these additional rules:
   `profiles`, `sketch_descriptors`, `reference_identifiers`, `provenance`,
   `statistics`, `required_features` and `extensions`.
 - A missing required field makes the file invalid.
+- `statistics.exact` is either an object of exact counts or `null` when the
+  counts are unknown (imported or derived sets, ADR-0012).
 - An unknown entry in `required_features` makes the file unreadable.
 - Unknown keys elsewhere, and everything under `extensions`, are ignored by
   readers.

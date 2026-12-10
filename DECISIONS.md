@@ -55,3 +55,10 @@ Each ADR records a consequential decision, its rationale and status.
 - The producer writes no timestamps, absolute paths or user names by default, so identical inputs and options give byte-identical `.sqsk` files.
 - Block compression uses pure-Rust codecs (ruzstd, miniz_oxide). Identity is defined on uncompressed payloads.
 - Inputs compressed with bzip2 or xz are detected and rejected with an explicit error until a pure-Rust decoder is integrated (planned 0.5).
+
+## ADR-0012 — 0.2 scope: k-hash MinHash deferred; set operations; imported statistics
+- Status: accepted (owner decision, 2026-12-10).
+- Classical k-hash MinHash is removed from the 0.2 scope. Bottom-k (sourmash `num` MinHash parity) covers the Jaccard use case at 1/k of the update cost; k-hash MinHash stays listed as unimplemented.
+- `intersect` and `subtract` produce a derived `.sqsk` only from sketches that represent the result as a sketch of the derived set: exact small sets, FracMinHash (at the common scaled value, abundances dropped) and Theta (DataSketches semantics). Register sketches and bottom-k are omitted with a warning; a run with no such sketch fails.
+- Imported (sourmash) and derived sets record `statistics.exact = null`: exact counts are unknown and are never fabricated. Merging with such a set makes the result's statistics unknown.
+- sourmash import accepts the multi-record files sourmash 4 writes (one record per parameter set) when all records name the same dataset, verifies every `md5sum`, maps scaled MinHashes to FracMinHash and `num` MinHashes to bottom-k, and keeps the original JSON in an optional sourmash-signature block.

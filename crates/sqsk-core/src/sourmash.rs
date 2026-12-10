@@ -104,3 +104,153 @@ pub fn to_signature_json(set: &SketchSet, name: Option<&str>) -> Result<Value, E
         "version": 0.4,
     }]))
 }
+
+/// Import a sourmash signature file (JSON, optionally gzip or zstd
+/// compressed). All records must describe one dataset; its DNA MinHashes
+/// with k-mer size `ksize` (or the only k-mer size present) use
+/// `0.murmur64`. Scaled MinHashes become FracMinHash sketches and `num`
+/// MinHashes become bottom-k sketches. Exact statistics are unknown and are
+/// recorded as such. The original record is kept in an optional
+/// sourmash-signature block, and its name, filename and license in
+/// `extensions.sourmash`.
+pub fn from_signature_bytes(raw: &[u8], ksize: Option<usize>) -> Result<SketchSet, Error> {
+    use std::io::Read;
+    let bad = |m: String| Error::Input(format!("sourmash signature: {m}"));
+    let mut input = sqsk_io::from_reader(Box::new(std::io::Cursor::new(raw.to_vec())))
+        .map_err(|e| bad(e.to_string()))?;
+    let mut text = Vec::new();
+    input
+        .reader
+        .read_to_end(&mut text)
+        .map_err(|e| bad(e.to_string()))?;
+    let doc: Value = serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?;
+    let records = doc
+        .as_array()
+        .ok_or_else(|| bad("expected a JSON array of signatures".into()))?;
+    // sourmash 4 writes one record per parameter set; all records must
+    // describe the same dataset (same name and filename).
+    let rec = records
+        .first()
+        .ok_or_else(|| bad("no signature record".into()))?;
+    let mut sigs: Vec<&Value> = Vec::new();
+    for r in records {
+        if r["hash_function"].as_str() != Some("0.murmur64") {
+            return Err(bad("only the 0.murmur64 hash function is supported".into()));
+        }
+        if r["name"] != rec["name"] || r["filename"] != rec["filename"] {
+            return Err(bad(
+                "records describe different datasets; split the file first".into(),
+            ));
+        }
+        sigs.extend(
+            r["signatures"]
+                .as_array()
+                .ok_or_else(|| bad("missing signatures".into()))?,
+        );
+    }
+    let dna: Vec<&Value> = sigs
+        .into_iter()
+        .filter(|s| {
+            s["molecule"]
+                .as_str()
+                .is_some_and(|m| m.eq_ignore_ascii_case("dna"))
+        })
+        .collect();
+    let mut ks: Vec<u64> = dna.iter().filter_map(|s| s["ksize"].as_u64()).collect();
+    ks.sort_unstable();
+    ks.dedup();
+    let k = match (ksize, ks.as_slice()) {
+        (Some(k), _) if ks.contains(&(k as u64)) => k,
+        (Some(k), _) => {
+            return Err(bad(format!(
+                "no DNA MinHash with k = {k} (available: {ks:?})"
+            )));
+        }
+        (None, [k]) => *k as usize,
+        (None, []) => {
+            return Err(bad(
+                "no DNA MinHash (protein, Dayhoff and HP are not supported)".into(),
+            ));
+        }
+        (None, _) => return Err(bad(format!("several k-mer sizes {ks:?}; choose one"))),
+    };
+    let chosen: Vec<&Value> = dna
+        .into_iter()
+        .filter(|s| s["ksize"].as_u64() == Some(k as u64))
+        .collect();
+    let seed = chosen[0]["seed"]
+        .as_u64()
+        .ok_or_else(|| bad("missing seed".into()))?;
+    let mut sketches = Vec::new();
+    for s in &chosen {
+        if s["seed"].as_u64() != Some(seed) {
+            return Err(bad("MinHashes with different seeds".into()));
+        }
+        let u64s = |v: &Value| -> Result<Vec<u64>, Error> {
+            v.as_array()
+                .ok_or_else(|| bad("expected an array".into()))?
+                .iter()
+                .map(|x| {
+                    x.as_u64()
+                        .ok_or_else(|| bad("expected unsigned integers".into()))
+                })
+                .collect()
+        };
+        let mins = u64s(&s["mins"])?;
+        let abund = if s["abundances"].is_null() {
+            None
+        } else {
+            Some(u64s(&s["abundances"])?)
+        };
+        if let Some(md5) = s["md5sum"].as_str()
+            && md5_of(k, mins.iter().copied()) != md5
+        {
+            return Err(bad(
+                "md5sum does not match the hashes (corrupted signature)".into(),
+            ));
+        }
+        let num = s["num"].as_u64().unwrap_or(0);
+        let max_hash = s["max_hash"].as_u64().unwrap_or(0);
+        let sketch = match (num, max_hash) {
+            (n, 0) if n > 0 => AnySketch::BottomK(sqsk_bottomk::BottomK::from_parts(
+                n as usize,
+                &mins,
+                abund.as_deref(),
+            )?),
+            (0, mh) if mh > 0 => {
+                let scaled = (u64::MAX as f64 / mh as f64).round() as u64;
+                if sqsk_fracminhash::max_hash_for_scaled(scaled) != mh {
+                    return Err(bad(format!(
+                        "max_hash {mh} does not correspond to an integer scaled value"
+                    )));
+                }
+                AnySketch::FracMinHash(FracMinHash::from_parts(scaled, &mins, abund.as_deref())?)
+            }
+            _ => {
+                return Err(bad(
+                    "MinHash must be either scaled (max_hash) or fixed-size (num)".into(),
+                ));
+            }
+        };
+        sketches.push(sketch);
+    }
+    let cfg = crate::BuildConfig {
+        profile: Profile::SourmashDna { k },
+        sketches: vec![],
+        hash: HashAlgorithm::SourmashMurmur64,
+        seed,
+        record_file_name: false,
+    };
+    let mut set = SketchSet::new_empty(&cfg)?;
+    set.sketches = sketches;
+    set.forget_stats();
+    set.extensions = json!({"sourmash": {"name": rec["name"], "filename": rec["filename"], "license": rec["license"]}});
+    set.opaque_blocks.push(sqsk_format::Block {
+        block_type: sqsk_format::registry::block_type::SOURMASH_SIGNATURE,
+        profile_id: 0,
+        codec: sqsk_format::registry::Codec::Zstd,
+        flags: 0,
+        payload: serde_json::to_vec(&doc).expect("serializable"),
+    });
+    Ok(set)
+}

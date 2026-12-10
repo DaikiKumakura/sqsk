@@ -76,13 +76,23 @@
   implementation: [crates/sqsk-bottomk/src/lib.rs, crates/sqsk-core/src/sourmash.rs]
   tests: [crates/sqsk-bottomk/tests/bottomk.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["sourmash_num_minhash_parity: hashes, abundances, md5sum and Jaccard identical to sourmash 4.9.4 num MinHash for 3 configurations", "kmv_estimate_unbiased"]}
-- {id: SQSK-ALG-MINHASH-001, description: MinHash, verification: {status: pending, evidence: []}}
+- {id: SQSK-ALG-MINHASH-001, description: "k-hash MinHash (deferred from 0.2, ADR-0012)", verification: {status: pending, evidence: []}}
 - id: SQSK-ALG-FMH-001
   description: FracMinHash (DNA, abundance, downsample, union, intersection, containment, Jaccard) and sourmash signature JSON export
   implementation: [crates/sqsk-fracminhash/src/lib.rs, crates/sqsk-core/src/sourmash.rs, crates/sqsk-profile/src/lib.rs]
   tests: [crates/sqsk-fracminhash/tests/fracminhash.rs, crates/sqsk-core/tests/end_to_end.rs, crates/sqsk-cli/tests/cli.rs]
   verification: {status: verified, evidence: ["sourmash_parity: hashes, abundances, max_hash and md5sum identical to sourmash 4.9.4 (API and 'sourmash sketch dna') for 4 configurations", "exported signature loads in sourmash with identical md5 (manual check, 2026-12-09)", "estimate_unbiased_and_interval_covers"]}
-- {id: SQSK-ALG-FMH-002, description: "sourmash protein/Dayhoff/HP, fixed-size MinHash, signature import, manifests, ZIP collections", verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-FMH-003
+  description: sourmash DNA signature import (multi-record, plain/gzip/zstd, md5sum verification, scaled and num MinHash)
+  implementation: [crates/sqsk-core/src/sourmash.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["sourmash_import_of_real_signature: a signature written by sourmash 4.9.4 imports to sketches identical to building from the FASTA; md5sum round trip; corruption detected"]}
+- id: SQSK-SET-001
+  description: Intersection and difference of compatible sets (exact, FracMinHash, Theta) with unknown exact statistics
+  implementation: [crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["intersection_and_difference: FracMinHash of A∩B equals the exact intersection sampled at the same scale; |A\\B| + |A∩B| = |A| for exact sets"]}
+- {id: SQSK-ALG-FMH-002, description: "sourmash protein/Dayhoff/HP, manifests, ZIP collections", verification: {status: pending, evidence: []}}
 - id: SQSK-CLI-003
   description: compare (Jaccard, containment, intersection per sketch) and export-sourmash commands
   implementation: [crates/sqsk-cli/src/main.rs, crates/sqsk-core/src/lib.rs]

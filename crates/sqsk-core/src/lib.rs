@@ -381,6 +381,15 @@ impl AnySketch {
     }
 }
 
+/// Set operation for [`SketchSet::set_operation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetOp {
+    /// `A ∩ B`.
+    Intersection,
+    /// `A \ B`.
+    Difference,
+}
+
 /// Description of the source dataset.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceInfo {
@@ -403,6 +412,8 @@ pub struct SketchSet {
     hasher: ElementHasher,
     sketches: Vec<AnySketch>,
     stats: ExtractionStats,
+    /// False for imported or derived sets whose exact statistics are unknown.
+    stats_known: bool,
     sources: Vec<SourceInfo>,
     parents: Vec<String>,
     /// Optional blocks this version does not understand, preserved on copy.
@@ -451,10 +462,16 @@ impl BuildConfig {
 impl SketchSet {
     /// Empty set.
     pub fn new(cfg: &BuildConfig) -> Result<Self, Error> {
-        cfg.profile.validate().map_err(|e| Error::Config(e.0))?;
         if cfg.sketches.is_empty() {
             return Err(Error::Config("at least one sketch is required".into()));
         }
+        Self::new_empty(cfg)
+    }
+
+    /// A set with the configured profile and hash; sketches are created from
+    /// `cfg.sketches` (which may be empty for imported or derived sets).
+    pub(crate) fn new_empty(cfg: &BuildConfig) -> Result<Self, Error> {
+        cfg.profile.validate().map_err(|e| Error::Config(e.0))?;
         let hasher = ElementHasher::new(cfg.hash, cfg.seed, &cfg.profile.hash_domain())
             .map_err(|e| Error::Config(e.to_string()))?;
         if matches!(cfg.profile, Profile::SourmashDna { .. })
@@ -469,6 +486,7 @@ impl SketchSet {
             hasher,
             sketches: cfg.sketches.iter().map(|s| s.create()).collect(),
             stats: ExtractionStats::default(),
+            stats_known: true,
             sources: vec![],
             parents: vec![],
             opaque_blocks: vec![],
@@ -544,6 +562,17 @@ impl SketchSet {
     /// Exact extraction statistics.
     pub fn stats(&self) -> &ExtractionStats {
         &self.stats
+    }
+
+    /// Whether the exact statistics are known (false for imported or derived sets).
+    pub fn stats_known(&self) -> bool {
+        self.stats_known
+    }
+
+    /// Mark the exact statistics as unknown (imported or derived sets).
+    pub fn forget_stats(&mut self) {
+        self.stats = ExtractionStats::default();
+        self.stats_known = false
     }
 
     /// Sources.
@@ -684,12 +713,94 @@ impl SketchSet {
         Ok(Value::Array(out))
     }
 
+    /// Intersection (`A ∩ B`) or difference (`A \ B`) as a new set. Only
+    /// sketches that represent the result exactly as a sketch of the derived
+    /// set are kept:
+    /// - exact small sets (unless either overflowed),
+    /// - FracMinHash (on the common scaled value; abundances are dropped),
+    /// - Theta (DataSketches intersection / A-not-B).
+    ///
+    /// Register sketches (ExaLogLog, HyperLogLog, UltraLogLog, HLL++) and
+    /// bottom-k cannot represent intersections or differences and are
+    /// omitted. Exact statistics of the result are unknown.
+    pub fn set_operation(
+        &self,
+        other: &Self,
+        op: SetOp,
+    ) -> Result<(Self, Vec<&'static str>), Error> {
+        self.check_comparable(other)?;
+        let mut out = Vec::new();
+        let mut omitted = Vec::new();
+        for a in &self.sketches {
+            let b = other
+                .sketches
+                .iter()
+                .find(|b| b.algorithm() == a.algorithm());
+            let r = match (a, b) {
+                (AnySketch::ExactSmallSet(x), Some(AnySketch::ExactSmallSet(y)))
+                    if !x.overflowed() && !y.overflowed() =>
+                {
+                    let ys: std::collections::BTreeSet<u64> = y.hashes().collect();
+                    let hs: Vec<u64> = x
+                        .hashes()
+                        .filter(|h| ys.contains(h) == (op == SetOp::Intersection))
+                        .collect();
+                    Some(AnySketch::ExactSmallSet(ExactSmallSet::from_parts(
+                        x.capacity(),
+                        false,
+                        &hs,
+                    )?))
+                }
+                (AnySketch::FracMinHash(x), Some(AnySketch::FracMinHash(y))) => {
+                    let scaled = x.scaled().max(y.scaled());
+                    let (xd, yd) = (x.downsample(scaled)?, y.downsample(scaled)?);
+                    let ys: std::collections::BTreeSet<u64> = yd.hashes().collect();
+                    let hs: Vec<u64> = xd
+                        .hashes()
+                        .filter(|h| ys.contains(h) == (op == SetOp::Intersection))
+                        .collect();
+                    Some(AnySketch::FracMinHash(FracMinHash::from_parts(
+                        scaled, &hs, None,
+                    )?))
+                }
+                (AnySketch::Theta(x), Some(AnySketch::Theta(y))) => {
+                    Some(AnySketch::Theta(match op {
+                        SetOp::Intersection => x.intersection(y),
+                        SetOp::Difference => x.a_not_b(y),
+                    }))
+                }
+                _ => None,
+            };
+            match r {
+                Some(r) => out.push(r),
+                None => omitted.push(a.algorithm()),
+            }
+        }
+        if out.is_empty() {
+            return Err(Error::Incompatible(format!(
+                "no sketch supports {op:?}: needs exact, fracminhash or theta in both inputs"
+            )));
+        }
+        let mut r = self.clone();
+        r.sketches = out;
+        r.forget_stats();
+        r.sources.clear();
+        r.parents.clear();
+        r.opaque_blocks.clear();
+        r.extensions = json!({});
+        r.reference_identifiers = json!([]);
+        Ok((r, omitted))
+    }
+
     fn merge_rest(&mut self, other: &Self, merged: Vec<AnySketch>) {
         self.sketches = merged;
         self.stats.records += other.stats.records;
         self.stats.bases += other.stats.bases;
         self.stats.elements += other.stats.elements;
         self.stats.filtered += other.stats.filtered;
+        if !other.stats_known {
+            self.forget_stats();
+        }
         self.sources.extend(other.sources.iter().cloned());
         // Opaque blocks and extensions cannot be merged meaningfully; a merge
         // result carries only what this version understands. Parents are set
@@ -738,15 +849,22 @@ impl SketchSet {
         );
         m["extensions"] = self.extensions.clone();
         m["reference_identifiers"] = self.reference_identifiers.clone();
-        m["statistics"] = json!({
-            "exact_semantics": "exact counts over the processed input; after a merge, sums over the merged inputs, which may overlap",
-            "exact": {
-                "records": u64_value(self.stats.records),
-                "bases": u64_value(self.stats.bases),
-                "elements": u64_value(self.stats.elements),
-                "filtered_elements": u64_value(self.stats.filtered),
-            }
-        });
+        m["statistics"] = if self.stats_known {
+            json!({
+                "exact_semantics": "exact counts over the processed input; after a merge, sums over the merged inputs, which may overlap",
+                "exact": {
+                    "records": u64_value(self.stats.records),
+                    "bases": u64_value(self.stats.bases),
+                    "elements": u64_value(self.stats.elements),
+                    "filtered_elements": u64_value(self.stats.filtered),
+                }
+            })
+        } else {
+            json!({
+                "exact_semantics": "unknown: the set was imported from another format or derived by a set operation",
+                "exact": Value::Null,
+            })
+        };
         m["provenance"] = json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents,
                                  "parents_semantics": "SHA-256 footer digests of the direct input containers"});
         m
@@ -850,7 +968,14 @@ impl SketchSet {
             return Err(bad("descriptor count does not match sketch blocks"));
         }
         let ex = &m["statistics"]["exact"];
-        let get = |k: &str| parse_u64(&ex[k]).ok_or_else(|| bad("statistics.exact"));
+        let stats_known = !ex.is_null();
+        let get = |k: &str| {
+            if stats_known {
+                parse_u64(&ex[k]).ok_or_else(|| bad("statistics.exact"))
+            } else {
+                Ok(0)
+            }
+        };
         let stats = ExtractionStats {
             records: get("records")?,
             bases: get("bases")?,
@@ -875,6 +1000,7 @@ impl SketchSet {
             hasher,
             sketches,
             stats,
+            stats_known,
             sources,
             parents,
             opaque_blocks,
@@ -888,7 +1014,11 @@ impl SketchSet {
         json!({
             "profile": self.profile.descriptor()["profile_id"],
             "hash_domain": self.hasher.domain(),
-            "exact": {"records": self.stats.records, "bases": self.stats.bases, "elements": self.stats.elements, "filtered_elements": self.stats.filtered},
+            "exact": if self.stats_known {
+                json!({"records": self.stats.records, "bases": self.stats.bases, "elements": self.stats.elements, "filtered_elements": self.stats.filtered})
+            } else {
+                Value::Null
+            },
             "estimates": self.sketches.iter().map(|s| estimate_json(s.algorithm(), &s.estimate())).collect::<Vec<_>>(),
         })
     }

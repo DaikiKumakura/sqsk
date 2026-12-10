@@ -65,6 +65,15 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
     assert sorted(cli.minhash.hashes) == api["hashes"], "sourmash CLI and API disagree"
     assert cli.md5sum() == api["md5sum"]
 
+# A real multi-k signature file for import tests. sourmash runs in the
+# fixture directory with a relative path so no local path is recorded, and the
+# JSON is stored uncompressed so that regeneration is byte-reproducible.
+subprocess.run([sys.executable, "-m", "sourmash", "sketch", "dna",
+                "-p", "k=21,scaled=10,abund", "-p", "k=31,num=500,abund",
+                "input.fa", "-o", "input.sig"], check=True, capture_output=True, cwd=out)
+with open(os.path.join(out, "input.sig"), "rb") as f:
+    assert b"Users" not in f.read()
+
 max_hash = {str(s): MinHash(n=0, ksize=21, scaled=s)._max_hash for s in [1, 2, 3, 7, 10, 100, 1000, 1024, 10000, 123457, 2**32 - 1]}
 doc = {"provenance": {"reference": "sourmash", "version": sourmash.VERSION,
                       "generator": "scripts/reference/gen_sourmash_vectors.py",
