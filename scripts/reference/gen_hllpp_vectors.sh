@@ -9,7 +9,7 @@ out="$here/../../tests/reference-parity/hllpp/vectors.json"
 mkdir -p "$(dirname "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-fetch() { curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$work/$2.jar" "$M/$1"; }
+fetch() { curl -sSfL --retry 10 --retry-all-errors --retry-max-time 900 -o "$work/$2.jar" "$M/$1"; }
 fetch "com/google/zetasketch/zetasketch/$ZETA/zetasketch-$ZETA.jar" zetasketch
 fetch "it/unimi/dsi/fastutil/8.2.2/fastutil-8.2.2.jar" fastutil
 fetch "com/google/guava/guava/28.0-jre/guava-28.0-jre.jar" guava
