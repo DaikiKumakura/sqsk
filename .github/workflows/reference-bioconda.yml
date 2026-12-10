@@ -56,3 +56,24 @@ jobs:
       - name: Compare with the committed fixture
         if: github.event_name != 'workflow_dispatch'
         run: git diff --exit-code tests/reference-parity/variant
+
+  interval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: ref
+          create-args: >-
+            -c conda-forge -c bioconda
+            bedtools=2.31.1 python=3.12
+      - name: Regenerate
+        shell: micromamba-shell {0}
+        run: bash scripts/reference/gen_interval_vectors.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interval-fixture
+          path: tests/reference-parity/interval/
+      - name: Compare with the committed fixture
+        if: github.event_name != 'workflow_dispatch'
+        run: git diff --exit-code tests/reference-parity/interval

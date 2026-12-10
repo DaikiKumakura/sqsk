@@ -7,3 +7,6 @@
 *.bcf binary
 *.vcf -text
 *.fa -text
+*.bed -text
+*.gff3 -text
+*.gtf -text
