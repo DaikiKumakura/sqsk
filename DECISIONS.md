@@ -150,3 +150,11 @@ Each ADR records a consequential decision, its rationale and status.
 - Genotype text relative to the split allele: `0` reference, `1` this ALT, `o` another ALT of the same record, `.` missing. Phased genotypes (every separator `|`) keep their order joined by `|`; unphased ones are sorted (`0` < `1` < `o` < `.`) and joined by `/`; haploid calls are one symbol. A GT written as a bare `.` is the missing call `.` (in VCF and BCF alike).
 - `o` keeps a `1/2` sample distinct from a heterozygous `0/1` one. bcftools `norm -m-any` writes another ALT as 0, so parity is checked after replacing `o` by `0`: then every genotype equals bcftools'.
 - It shares the reference handling (left-aligned with a digest, or trim-only) of variant-allele and has its own hash domain.
+
+## ADR-0025 — interval profile and exact interval union
+- Status: accepted (owner decision Q34=A, 2026-12-11).
+- Input: BED (0-based half-open, at least 3 tab-separated columns), GFF3 and GTF (1-based closed, 9 columns; start - 1 on input). The format comes from a `##gff-version 3` header or else the first data row: integer columns 2 and 3 mean BED; otherwise 9 columns with `=` and no `"` in the attributes mean GFF3, else GTF. Comment, `track` and `browser` lines are skipped; a GFF3 `##FASTA` section ends the features.
+- `interval` profile: one element per row, encoded as contig, 0x00, start and end (8-byte little-endian, 0-based half-open). Names, scores, strands, feature types and attributes are ignored, so the same row in BED, GFF3 and GTF is the same element. Its sketches count distinct interval records.
+- Covered bases (MEMO section 8.6) are not sketched: the `interval-union` sketch (block 0x0005, `INTERVAL_UNION`) stores the union as sorted, disjoint, non-adjacent intervals per contig. Its value is exact, and so are merge, `compare` (intersection, Jaccard, containment of covered bases), `intersect` and `subtract`. Its size grows with the number of merged intervals. Zero-length rows are records that cover nothing.
+- Parity: unions of the BED, GFF3 and GTF fixtures equal bedtools 2.31.1 `sort | merge`; union, intersection and difference equal `merge`, `intersect` and `subtract`. Distinct records equal `cut -f1-3 | sort -u`.
+- A sketched covered-base profile and annotated-feature identities (gene, transcript) are separate later profiles.

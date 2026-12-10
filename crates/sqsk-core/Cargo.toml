@@ -30,6 +30,7 @@ sqsk-format = { path = "../sqsk-format" }
 sqsk-io = { path = "../sqsk-io" }
 sqsk-fastx = { path = "../sqsk-fastx" }
 sqsk-alignment = { path = "../sqsk-alignment" }
+sqsk-interval = { path = "../sqsk-interval" }
 sqsk-variant = { path = "../sqsk-variant" }
 sqsk-profile = { path = "../sqsk-profile" }
 

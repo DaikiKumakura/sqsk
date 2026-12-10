@@ -49,11 +49,14 @@ without reopening the source data.
 - **Frequency spectrum** (`spectrum`) from FracMinHash with abundances:
   singletons, doubletons, histogram, richness, moments, saturation.
 - **Exact small sets** of element hashes, giving exact distinct counts for small inputs.
+- **Exact interval unions** (`--sketch interval-union`, default for the
+  `interval` profile): covered bases of BED/GFF3/GTF intervals, with exact
+  merge, comparison, intersection and difference, identical to bedtools.
 - **`.sqsk` container**: 32-byte header, RFC 8785 canonical JSON metadata,
   block directory, CRC32C on every structure, SHA-256 footer, random access,
   zstd/gzip/uncompressed blocks, decompression limits.
-- **Inputs**: FASTA, FASTQ, SAM and BAM (reads in original orientation, primary records only, identical to `samtools fastq`), VCF and BCF (normalised alleles, identical to `bcftools norm`), plain, gzip, BGZF / concatenated gzip, zstd, or stdin.
-- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`, `sourmash-dna`.
+- **Inputs**: FASTA, FASTQ, SAM and BAM (reads in original orientation, primary records only, identical to `samtools fastq`), VCF and BCF (normalised alleles, identical to `bcftools norm`), BED, GFF3 and GTF, plain, gzip, BGZF / concatenated gzip, zstd, or stdin.
+- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`, `sourmash-dna`, `alignment-position`, `variant-allele`, `variant-genotype`, `interval`.
 - **CLI**: `build`, `stats`, `inspect`, `verify`, `merge`, `compare`, `export-sourmash`, `completion`.
 
 ## Verification

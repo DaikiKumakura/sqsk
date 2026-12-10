@@ -8,6 +8,7 @@ use sqsk_exaloglog::{ExaLogLog, ExaLogLogConfig};
 use sqsk_fracminhash::FracMinHash;
 use sqsk_hllpp::{HyperLogLogPlusPlus, Repr as HllppRepr};
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_interval::IntervalUnion;
 use sqsk_probminhash::{ProbMinHash, Signature};
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
 use sqsk_spacesaving::{Counter, SpaceSaving};
@@ -482,6 +483,50 @@ pub fn encode_exact_set(s: &ExactSmallSet) -> Vec<u8> {
         out.extend_from_slice(&h.to_le_bytes());
     }
     out
+}
+
+/// Interval union: wire version, contig count (u64), then per contig the
+/// name length (u32), name bytes, interval count (u64) and `start, end`
+/// pairs (u64 each), all canonical (ascending, disjoint, non-adjacent).
+pub fn encode_interval_union(s: &IntervalUnion) -> Vec<u8> {
+    let mut out = WIRE_VERSION.to_le_bytes().to_vec();
+    let parts = s.contigs();
+    out.extend_from_slice(&(parts.len() as u64).to_le_bytes());
+    for (name, iv) in parts {
+        out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        out.extend_from_slice(&name);
+        out.extend_from_slice(&(iv.len() as u64).to_le_bytes());
+        for (a, b) in iv {
+            out.extend_from_slice(&a.to_le_bytes());
+            out.extend_from_slice(&b.to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Decode [`encode_interval_union`].
+pub fn decode_interval_union(b: &[u8]) -> Result<IntervalUnion, SketchError> {
+    let mut c = Cursor { b, i: 0 };
+    c.version()?;
+    let n = c.u64()?;
+    if n > b.len() as u64 {
+        return Err(bad("contig count exceeds payload"));
+    }
+    let mut parts = Vec::new();
+    for _ in 0..n {
+        let len = c.u32()? as usize;
+        let name = c.take(len)?.to_vec();
+        let m = c.u64()?;
+        if m.checked_mul(16).is_none_or(|l| l > b.len() as u64) {
+            return Err(bad("interval count exceeds payload"));
+        }
+        let iv = (0..m)
+            .map(|_| Ok((c.u64()?, c.u64()?)))
+            .collect::<Result<Vec<_>, SketchError>>()?;
+        parts.push((name, iv));
+    }
+    c.finish()?;
+    IntervalUnion::from_parts(parts).map_err(|e| bad(e.0))
 }
 
 /// Decode [`encode_exact_set`].

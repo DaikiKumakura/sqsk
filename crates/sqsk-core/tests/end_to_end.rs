@@ -1025,3 +1025,85 @@ fn variant_genotype_profile_counts_sample_genotypes() {
     let al = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
     assert!(al.compare(&vcf).is_err());
 }
+
+#[test]
+fn interval_profile_matches_bedtools() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/interval/"
+    );
+    let covered = |name: &str| -> f64 {
+        std::fs::read_to_string(format!("{dir}{name}"))
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let f: Vec<u64> = l.split('\t').skip(1).map(|x| x.parse().unwrap()).collect();
+                (f[1] - f[0]) as f64
+            })
+            .sum()
+    };
+    let distinct: f64 = std::fs::read_to_string(format!("{dir}expected_distinct_a.txt"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut c = cfg();
+    c.profile = Profile::Interval;
+    c.sketches = ["exact", "interval-union"]
+        .iter()
+        .map(|s| SketchSpec::parse(s).unwrap())
+        .collect();
+    let a = SketchSet::build(&c, &format!("{dir}a.bed")).unwrap();
+    for name in ["a.gff3", "a.gtf"] {
+        let x = SketchSet::build(&c, &format!("{dir}{name}")).unwrap();
+        assert_eq!(x.sketches(), a.sketches(), "{name}");
+    }
+    assert_eq!(a.sources()[0].media_type, "text/x-bed");
+    assert_eq!(a.sketches()[0].estimate().value, Some(distinct));
+    assert_eq!(
+        a.sketches()[1].estimate().value,
+        Some(covered("expected_merged_a.bed"))
+    );
+    let back = SketchSet::from_bytes(&a.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.sketches(), a.sketches());
+    assert_eq!(back.profile(), &Profile::Interval);
+    // Exact comparison and set operations on covered bases.
+    let b = SketchSet::build(&c, &format!("{dir}b.bed")).unwrap();
+    let inter = covered("expected_intersect_ab.bed");
+    let cmp = a.compare(&b).unwrap();
+    let iu = cmp
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["algorithm"] == "interval-union")
+        .unwrap();
+    assert_eq!(iu["status"], "exact");
+    assert_eq!(iu["intersection"].as_f64(), Some(inter));
+    let (i, _) = a.set_operation(&b, SetOp::Intersection).unwrap();
+    let iv = i
+        .sketches()
+        .iter()
+        .find(|s| s.algorithm() == "interval-union");
+    assert_eq!(iv.unwrap().estimate().value, Some(inter));
+    let (d, _) = a.set_operation(&b, SetOp::Difference).unwrap();
+    let dv = d
+        .sketches()
+        .iter()
+        .find(|s| s.algorithm() == "interval-union");
+    assert_eq!(
+        dv.unwrap().estimate().value,
+        Some(covered("expected_subtract_ab.bed"))
+    );
+    let mut u = a.clone();
+    u.merge(&b).unwrap();
+    assert_eq!(
+        u.sketches()[1].estimate().value,
+        Some(covered("expected_union_ab.bed"))
+    );
+    // interval-union needs the interval profile; the profile needs interval input.
+    let mut k = cfg();
+    k.sketches = vec![SketchSpec::parse("interval-union").unwrap()];
+    assert!(SketchSet::new(&k).is_err());
+    let e = SketchSet::build(&c, &format!("{dir}provenance.json")).unwrap_err();
+    assert!(e.to_string().contains("BED"), "{e}");
+}

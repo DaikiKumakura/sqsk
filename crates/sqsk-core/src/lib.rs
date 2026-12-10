@@ -21,6 +21,7 @@ use sqsk_fracminhash::FracMinHash;
 use sqsk_hash::{ElementHasher, HashAlgorithm};
 use sqsk_hllpp::HyperLogLogPlusPlus;
 use sqsk_hyperloglog::HyperLogLog;
+use sqsk_interval::IntervalUnion;
 use sqsk_probminhash::ProbMinHash;
 use sqsk_profile::{ExtractionStats, Profile, UPolicy};
 use sqsk_setsketch::{Params as SetSketchParams, SetSketch, Variant as SetSketchVariant};
@@ -102,6 +103,8 @@ pub enum AnySketch {
     ProbMinHash(ProbMinHash),
     /// Exact small set.
     ExactSmallSet(ExactSmallSet),
+    /// Exact union of the intervals (interval profile only): covered bases.
+    IntervalUnion(IntervalUnion),
 }
 
 /// Requested sketch configuration.
@@ -158,10 +161,12 @@ pub enum SketchSpec {
     },
     /// Exact small set with capacity.
     ExactSmallSet(u32),
+    /// Exact interval union (interval profile only).
+    IntervalUnion,
 }
 
 impl SketchSpec {
-    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `spacesaving[:capacity]`, `pmh[:m]`, `exact`, `exact:capacity`.
+    /// Parse `ell`, `ell:t,d,p`, `hll`, `hll:p`, `ull`, `ull:p`, `fmh[:scaled]`, `fmh-abund[:scaled]`, `theta[:lg_k]`, `hllpp[:p[,sp]]`, `bottomk[:k]`, `bottomk-abund[:k]`, `ss1[:m]`, `ss2[:m]`, `cms[:hashes,buckets]`, `spacesaving[:capacity]`, `pmh[:m]`, `exact`, `exact:capacity`, `interval-union`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let (name, args) = s.split_once(':').unwrap_or((s, ""));
         let nums = |n: usize| -> Result<Vec<u32>, Error> {
@@ -282,6 +287,10 @@ impl SketchSpec {
                 ThetaSketch::new(lg_k)?;
                 Ok(Self::Theta(lg_k))
             }
+            "interval-union" => {
+                nums(0)?;
+                Ok(Self::IntervalUnion)
+            }
             "exact" => {
                 let v = nums(1)?;
                 Ok(Self::ExactSmallSet(if v.is_empty() {
@@ -333,6 +342,7 @@ impl SketchSpec {
                 AnySketch::FracMinHash(FracMinHash::new(scaled, abundance).expect("validated"))
             }
             Self::ExactSmallSet(c) => AnySketch::ExactSmallSet(ExactSmallSet::new(c)),
+            Self::IntervalUnion => AnySketch::IntervalUnion(IntervalUnion::new()),
         }
     }
 }
@@ -386,6 +396,7 @@ impl AnySketch {
             Self::SpaceSaving(_) => "space-saving",
             Self::ProbMinHash(_) => "probminhash",
             Self::ExactSmallSet(_) => "exact-small-set",
+            Self::IntervalUnion(_) => "interval-union",
         }
     }
 
@@ -404,6 +415,8 @@ impl AnySketch {
             Self::SpaceSaving(s) => s.update(h, 1),
             Self::ProbMinHash(s) => s.add(h),
             Self::ExactSmallSet(s) => s.add(h),
+            // Fed intervals by `SketchSet::build`, not element hashes.
+            Self::IntervalUnion(_) => {}
         }
     }
 
@@ -438,6 +451,10 @@ impl AnySketch {
                 iterations: None,
             },
             Self::ExactSmallSet(s) => s.estimate_cardinality(),
+            Self::IntervalUnion(s) => Estimate::exact(
+                s.covered_bases() as f64,
+                "interval-union-exact-covered-bases",
+            ),
         }
     }
 
@@ -489,6 +506,12 @@ impl AnySketch {
                 json!({"capacity": s.capacity(), "reference": "stream-lib 2.9.8 StreamSummary semantics"})
             }
             Self::ExactSmallSet(s) => json!({"capacity": s.capacity()}),
+            Self::IntervalUnion(s) => json!({
+                "quantity": "covered bases: distinct genomic positions in the union of the intervals (not distinct records)",
+                "coordinates": "0-based half-open; adjacent intervals joined (bedtools merge)",
+                "merged_intervals": u64_value(s.interval_count()),
+                "contigs": u64_value(s.contig_count()),
+                "covered_bases": u64_value(s.covered_bases())}),
         }
     }
 
@@ -510,6 +533,7 @@ impl AnySketch {
                 SetSketchVariant::Two => block_type::SETSKETCH2,
             },
             Self::ExactSmallSet(_) => block_type::EXACT_SMALL_SET,
+            Self::IntervalUnion(_) => block_type::INTERVAL_UNION,
         }
     }
 
@@ -528,6 +552,7 @@ impl AnySketch {
             Self::SpaceSaving(s) => payload::encode_spacesaving(s),
             Self::ProbMinHash(s) => payload::encode_probminhash(s),
             Self::ExactSmallSet(s) => payload::encode_exact_set(s),
+            Self::IntervalUnion(s) => payload::encode_interval_union(s),
         }
     }
 
@@ -553,6 +578,7 @@ impl AnySketch {
                 Self::SetSketch(payload::decode_setsketch(b, SetSketchVariant::Two)?)
             }
             block_type::EXACT_SMALL_SET => Self::ExactSmallSet(payload::decode_exact_set(b)?),
+            block_type::INTERVAL_UNION => Self::IntervalUnion(payload::decode_interval_union(b)?),
             _ => return Ok(None),
         }))
     }
@@ -571,6 +597,7 @@ impl AnySketch {
             (Self::SpaceSaving(a), Self::SpaceSaving(b)) => a.merge(b)?,
             (Self::ProbMinHash(a), Self::ProbMinHash(b)) => a.merge(b)?,
             (Self::ExactSmallSet(a), Self::ExactSmallSet(b)) => a.merge(b)?,
+            (Self::IntervalUnion(a), Self::IntervalUnion(b)) => a.merge(b),
             (a, b) => {
                 return Err(Error::Incompatible(format!(
                     "cannot merge {} with {}",
@@ -708,6 +735,11 @@ impl SketchSet {
         if cfg.sketches.is_empty() {
             return Err(Error::Config("at least one sketch is required".into()));
         }
+        if cfg.sketches.contains(&SketchSpec::IntervalUnion) && !cfg.profile.needs_intervals() {
+            return Err(Error::Config(
+                "the interval-union sketch needs the interval profile".into(),
+            ));
+        }
         Self::new_empty(cfg)
     }
 
@@ -778,7 +810,31 @@ impl SketchSet {
         let mut buf = Vec::new();
         let in_err = |e: &dyn std::fmt::Display| Error::Input(format!("{path}: {e}"));
         let head = input.reader.fill_buf().map_err(|e| in_err(&e))?;
-        let media_type = if let Some(kind) = sqsk_variant::sniff(head) {
+        let media_type = if set.profile.needs_intervals() {
+            if !cfg.alignment_filter.is_default() {
+                return Err(in_err(&"record filters apply only to SAM or BAM input"));
+            }
+            let mut reader = sqsk_interval::IntervalReader::new(input.reader);
+            let mut iv = sqsk_interval::Interval::default();
+            while reader.next_interval(&mut iv).map_err(|e| in_err(&e))? {
+                iv.encode(&mut buf);
+                set.add_element(&buf);
+                for s in set.sketches.iter_mut() {
+                    if let AnySketch::IntervalUnion(u) = s {
+                        u.add(&iv.contig, iv.start, iv.end);
+                    }
+                }
+            }
+            for s in set.sketches.iter_mut() {
+                if let AnySketch::IntervalUnion(u) = s {
+                    u.normalize();
+                }
+            }
+            set.stats.records += reader.stats().records;
+            reader
+                .format()
+                .map_or("text/x-bed", sqsk_interval::Format::media_type)
+        } else if let Some(kind) = sqsk_variant::sniff(head) {
             if !set.profile.needs_variants() {
                 return Err(in_err(&format!(
                     "VCF/BCF input needs a variant profile (not {})",
@@ -1237,6 +1293,13 @@ impl SketchSet {
                             }
                         }
                     }
+                    (AnySketch::IntervalUnion(x), AnySketch::IntervalUnion(y)) => {
+                        let (na, nb) = (x.covered_bases() as f64, y.covered_bases() as f64);
+                        let i = x.intersection(y).covered_bases() as f64;
+                        json!({"algorithm": a.algorithm(), "status": "exact", "quantity": "covered bases",
+                               "intersection": i, "jaccard": ratio(i, na + nb - i),
+                               "containment_a_in_b": ratio(i, na), "containment_b_in_a": ratio(i, nb)})
+                    }
                     (AnySketch::FracMinHash(x), AnySketch::FracMinHash(y)) => {
                         let scaled = x.scaled().max(y.scaled());
                         let i = x.intersection_size(y)? as f64;
@@ -1380,6 +1443,12 @@ impl SketchSet {
                         scaled, &hs, None,
                     )?))
                 }
+                (AnySketch::IntervalUnion(x), Some(AnySketch::IntervalUnion(y))) => {
+                    Some(AnySketch::IntervalUnion(match op {
+                        SetOp::Intersection => x.intersection(y),
+                        SetOp::Difference => x.difference(y),
+                    }))
+                }
                 (AnySketch::Theta(x), Some(AnySketch::Theta(y))) => {
                     Some(AnySketch::Theta(match op {
                         SetOp::Intersection => x.intersection(y),
@@ -1395,7 +1464,7 @@ impl SketchSet {
         }
         if out.is_empty() {
             return Err(Error::Incompatible(format!(
-                "no sketch supports {op:?}: needs exact, fracminhash or theta in both inputs"
+                "no sketch supports {op:?}: needs exact, fracminhash, theta or interval-union in both inputs"
             )));
         }
         let mut r = self.clone();
@@ -1565,6 +1634,7 @@ impl SketchSet {
                     | block_type::SPACE_SAVING
                     | block_type::PROBMINHASH
                     | block_type::EXACT_SMALL_SET
+                    | block_type::INTERVAL_UNION
             );
             match (codec, known_type) {
                 (Some(_), true) => {
@@ -1754,6 +1824,7 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
                 Profile::VariantGenotype { reference }
             }
         }
+        "interval" => Profile::Interval,
         "alignment-position" => Profile::AlignmentPosition {
             anchor: match d["parameters"]["anchor"].as_str()? {
                 "leftmost" => sqsk_profile::Anchor::Leftmost,

@@ -94,6 +94,9 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// Interval records from BED, GFF3 or GTF as 0-based half-open
+    /// `(contig, start, end)` (ADR-0025).
+    Interval,
 }
 
 /// Position of an alignment used by [`Profile::AlignmentPosition`].
@@ -156,6 +159,7 @@ impl Profile {
             Self::AlignmentPosition { .. } => "alignment-position",
             Self::VariantAllele { .. } => "variant-allele",
             Self::VariantGenotype { .. } => "variant-genotype",
+            Self::Interval => "interval",
         }
     }
 
@@ -185,6 +189,11 @@ impl Profile {
     /// Whether elements come from alignment records (SAM/BAM input).
     pub fn needs_alignments(&self) -> bool {
         matches!(self, Self::AlignmentPosition { .. })
+    }
+
+    /// Whether elements come from interval rows (BED, GFF3 or GTF input).
+    pub fn needs_intervals(&self) -> bool {
+        matches!(self, Self::Interval)
     }
 
     /// Profile version; bumped whenever element identity could change.
@@ -224,6 +233,7 @@ impl Profile {
                     None => format!("sqsk/{}/v1/trim-only", self.id()),
                 }
             }
+            Self::Interval => "sqsk/interval/v1".into(),
         }
     }
 
@@ -362,6 +372,20 @@ impl Profile {
                 }
                 d
             }
+            Self::Interval => {
+                let mut d = common(
+                    "genomic interval record (contig, start, end)",
+                    "contig bytes, 0x00, 0-based start and end (half-open) as 8-byte little-endian integers",
+                    json!({"coordinates": "0-based half-open; GFF3/GTF start - 1", "attributes": "ignored (name, score, strand, feature type, ids)"}),
+                    "comment, track and browser lines are skipped; rows of zero length are records that cover no base",
+                    "ignored (records on either strand with equal coordinates are one element)",
+                );
+                d["input_format_constraints"] = json!(["BED", "GFF3", "GTF"]);
+                d["reference_requirements"] =
+                    json!("contig names as written; comparable only under the same contig naming");
+                d["parameters"] = json!({});
+                d
+            }
         }
     }
 
@@ -424,6 +448,9 @@ impl Profile {
             )),
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
+            )),
+            Self::Interval => Err(ProfileError(
+                "the interval profile needs BED, GFF3 or GTF input".into(),
             )),
             Self::ReadId {
                 namespace,

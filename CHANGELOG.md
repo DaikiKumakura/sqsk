@@ -6,6 +6,8 @@
 - SAM/BAM record filters `--exclude-duplicates`, `--exclude-qcfail`, `--min-mapq`, `--read-group` (off by default), recorded per source as `record_filter`; differently filtered sets are not compared or merged.
 - VCF and BCF input with the `variant-allele` profile: multiallelic records split; with `--reference` alleles are checked and left-aligned (identical to bcftools 1.25 `norm -m-any -f`), otherwise trimmed only (a separate profile).
 - `variant-genotype` profile: one element per sample genotype and allele, with phase, missing calls and other ALTs (`o`) kept explicit; equal to bcftools 1.25 split genotypes once `o` is read as 0.
+- BED, GFF3 and GTF input with the `interval` profile: one element per `(contig, start, end)` record in 0-based half-open coordinates (GFF3/GTF converted), so the three formats give equal sketches.
+- `interval-union` sketch (block 0x0005, default for the `interval` profile): the exact union of the intervals, reporting covered bases (distinct genomic positions). Merge, `compare`, `intersect` and `subtract` stay exact. Identical to bedtools 2.31.1 `merge`, `intersect` and `subtract`.
 
 ## 0.4.0 — 2026-12-10
 - Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).

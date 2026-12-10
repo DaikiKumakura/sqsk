@@ -1,0 +1,17 @@
+[package]
+name = "sqsk-interval"
+description = "BED/GFF3/GTF input and exact interval unions for SQSK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

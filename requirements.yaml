@@ -188,7 +188,12 @@
   implementation: [crates/sqsk-variant/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-variant/tests/variant.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["genotypes_equal_bcftools_split_with_other_alt_as_reference: VCF and BCF genotypes equal bcftools 1.25 norm -m-any after writing o as 0 (ADR-0024)", "genotype_text_rules", "variant_genotype_profile_counts_sample_genotypes"]}
-- {id: SQSK-BIO-003, description: "Remaining formats (CRAM, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
+- id: SQSK-BIO-010
+  description: BED/GFF3/GTF input, interval profile and exact interval-union sketch (covered bases; exact merge, intersection and difference)
+  implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-core/src/payload.rs]
+  tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["union_matches_bedtools_merge_for_bed_gff3_and_gtf: BED, GFF3 and GTF unions equal bedtools 2.31.1 sort | merge (ADR-0025)", "set_operations_match_bedtools: union, intersect and subtract equal bedtools", "distinct_records_match_sort_unique", "exact_against_enumeration (proptest against per-base enumeration)", "interval_profile_matches_bedtools (build, persist, compare, intersect, subtract, merge)"]}
+- {id: SQSK-BIO-003, description: "Remaining formats (CRAM, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 
 - id: SQSK-CLI-001

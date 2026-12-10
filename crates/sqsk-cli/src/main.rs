@@ -43,6 +43,8 @@ enum ProfileName {
     VariantAllele,
     /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
     VariantGenotype,
+    /// Interval records (contig, start, end) from BED, GFF3 or GTF; add `--sketch interval-union` for exact covered bases.
+    Interval,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -112,8 +114,8 @@ enum Command {
         /// SAM/BAM: keep only records with this RG tag (records without RG are dropped).
         #[arg(long)]
         read_group: Option<String>,
-        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], hllpp[:p[,sp]], exact[:capacity]; repeat the flag.
-        /// Default: ell and exact (fmh for sourmash-dna).
+        /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], hllpp[:p[,sp]], exact[:capacity], interval-union; repeat the flag.
+        /// Default: ell and exact (fmh for sourmash-dna; plus interval-union for interval).
         #[arg(long = "sketch")]
         sketches: Vec<String>,
         /// Seed of the element hash (default 0; 42 for sourmash-dna).
@@ -441,6 +443,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::SourmashDna => Profile::SourmashDna { k: kmer },
                 ProfileName::VariantAllele => Profile::VariantAllele { reference: None },
                 ProfileName::VariantGenotype => Profile::VariantGenotype { reference: None },
+                ProfileName::Interval => Profile::Interval,
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {
                         AnchorName::FivePrime => sqsk_profile::Anchor::FivePrime,
@@ -452,6 +455,10 @@ fn run(cli: Cli) -> Result<(), CliError> {
             let sketches = if sketches.is_empty() {
                 if sourmash {
                     vec!["fmh".to_string()]
+                } else if matches!(profile, Profile::Interval) {
+                    ["ell", "exact", "interval-union"]
+                        .map(String::from)
+                        .to_vec()
                 } else {
                     vec!["ell".to_string(), "exact".to_string()]
                 }

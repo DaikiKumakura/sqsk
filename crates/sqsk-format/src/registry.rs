@@ -11,6 +11,8 @@ pub mod block_type {
     pub const PROVENANCE: u16 = 0x0003;
     /// Reference metadata.
     pub const REFERENCE_METADATA: u16 = 0x0004;
+    /// Exact interval union (sorted disjoint intervals per contig).
+    pub const INTERVAL_UNION: u16 = 0x0005;
     /// ExaLogLog, densely packed registers or sparse tokens.
     pub const EXALOGLOG_PACKED: u16 = 0x0101;
     /// ExaLogLog, aligned registers.
@@ -60,7 +62,7 @@ pub mod block_type {
 
     /// Whether this reader implementation knows the block type.
     pub fn is_known(t: u16) -> bool {
-        matches!(t, 0x0001..=0x0004 | 0x0101..=0x0105 | 0x0201..=0x0207 | 0x0301..=0x0304 | 0x0401..=0x0403 | 0x0501..=0x0503)
+        matches!(t, 0x0001..=0x0005 | 0x0101..=0x0105 | 0x0201..=0x0207 | 0x0301..=0x0304 | 0x0401..=0x0403 | 0x0501..=0x0503)
     }
 }
 
