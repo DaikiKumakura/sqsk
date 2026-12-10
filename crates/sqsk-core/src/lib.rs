@@ -687,6 +687,35 @@ impl SketchSet {
             .map_err(|e| Error::Input(e.0))
     }
 
+    /// Sampled frequency spectrum of the first FracMinHash with abundances,
+    /// as JSON (`None` without one).
+    pub fn spectrum(&self) -> Option<Value> {
+        let mh = self.sketches.iter().find_map(|s| match s {
+            AnySketch::FracMinHash(m) if m.track_abundance() => Some(m),
+            _ => None,
+        })?;
+        let sp = sqsk_spectrum::Spectrum::from_fracminhash(mh).expect("abundances tracked");
+        let est =
+            |e: sqsk_spectrum::Est| json!({"value": e.value, "standard_error": e.standard_error});
+        let sample: std::collections::BTreeMap<u64, u64> = sp.sample_histogram().collect();
+        let dist = sp.abundance_distribution();
+        Some(json!({
+            "sampling": {"scaled": mh.scaled(), "max_hash": u64_value(mh.max_hash()), "tau": sp.tau(), "threshold": "fixed"},
+            "sample_distinct": mh.len(),
+            "estimator": "horvitz-thompson (f_r / tau, binomial standard error)",
+            "singletons": est(sp.frequency(1)),
+            "doubletons": est(sp.frequency(2)),
+            "richness": est(sp.richness()),
+            "moments": (0..=2).map(|p| est(sp.moment(p))).collect::<Vec<_>>(),
+            "saturation": sp.saturation(),
+            "good_turing_coverage": sp.coverage(),
+            "histogram": sp.histogram().into_iter().zip(dist).map(|((r, e), (_, fd, fm))| json!({
+                "multiplicity": r, "sample_count": sample[&r],
+                "estimate": e.value, "standard_error": e.standard_error,
+                "fraction_of_distinct": fd, "fraction_of_total": fm})).collect::<Vec<_>>(),
+        }))
+    }
+
     /// Heavy hitters of the SpaceSaving sketch: at most `n` counters from the
     /// largest count down, as JSON (`None` without a SpaceSaving sketch).
     pub fn top(&self, n: usize) -> Option<Value> {

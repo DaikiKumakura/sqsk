@@ -111,7 +111,11 @@
   implementation: [crates/sqsk-countmin/src/lib.rs, crates/sqsk-core/src/payload.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-countmin/tests/countmin.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["datasketches_parity: estimates, upper and lower bounds identical to Apache DataSketches Java 9.1.0 for 5 configurations (1-127 rows, 3-1000 buckets, 5400 queries) and a merge (ADR-0015)", "never_underestimates_and_bound_holds", "count_min_frequency_never_underestimates_and_survives_roundtrip"]}
-- {id: SQSK-ALG-SFS-001, description: Sampled frequency spectrum, verification: {status: pending, evidence: []}}
+- id: SQSK-ALG-SFS-001
+  description: Sampled frequency spectrum (fixed threshold) with singleton, doubleton, histogram, richness, moments, abundance distribution, saturation and coverage
+  implementation: [crates/sqsk-spectrum/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-spectrum/tests/spectrum.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["sample (retained elements and multiplicities) identical to sourmash 4.9.4 abundance signatures; spectrum equals the one counted from them (ADR-0017)", "estimates_are_unbiased_with_binomial_variance: singletons, doubletons, richness and F2 over 300 samples at scaled 20: mean within 4 SE of truth, variance ratio 0.75-1.33, reported variance ratio 0.85-1.15, 95% coverage > 0.91", "exact_without_sampling"]}
 - id: SQSK-ALG-SPACESAVING-001
   description: SpaceSaving heavy hitters (update, bounds, top list, merge)
   implementation: [crates/sqsk-spacesaving/src/lib.rs, crates/sqsk-core/src/payload.rs, crates/sqsk-core/src/lib.rs]

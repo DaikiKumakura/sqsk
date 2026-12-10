@@ -3,6 +3,7 @@
 ## Unreleased
 - Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).
 - SpaceSaving heavy hitters (`spacesaving[:capacity]`, block 0x0303; default 1024) and the `top` command; `frequency` also reports SpaceSaving bounds. Counters are identical to stream-lib 2.9.8 `StreamSummary`; merge follows parallel SpaceSaving.
+- Sampled frequency spectrum (`spectrum` command on `fmh-abund` sketches): singletons, doubletons, histogram, richness, frequency moments with standard errors, abundance distribution, saturation and Good–Turing coverage.
 
 ## 0.3.1 — 2026-12-10
 - Metadata only: `CITATION.cff` gives a single license string so that Zenodo can archive the release (0.3.0 was rejected). The code is identical to 0.3.0 and remains dual-licensed MIT OR Apache-2.0.

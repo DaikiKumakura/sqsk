@@ -121,6 +121,12 @@ enum Command {
         #[arg(long)]
         query: String,
     },
+    /// Estimate the frequency spectrum (singletons, doubletons, histogram,
+    /// richness, moments, saturation) from a FracMinHash with abundances (JSON).
+    Spectrum {
+        /// SQSK file.
+        file: PathBuf,
+    },
     /// List the most frequent element hashes from a SpaceSaving sketch (JSON).
     Top {
         /// SQSK file.
@@ -539,6 +545,18 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ));
             }
             let out = json!({"file": file.display().to_string(), "query": query, "elements": set.frequency(query.as_bytes())?});
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&out).expect("serializable")
+            );
+            Ok(())
+        }
+        Command::Spectrum { file } => {
+            let set = load(&file)?;
+            let mut out = set.spectrum().ok_or_else(|| {
+                err(2, "config", "the file has no FracMinHash with abundances (build with --sketch fmh-abund[:scaled])")
+            })?;
+            out["file"] = json!(file.display().to_string());
             println!(
                 "{}",
                 serde_json::to_string_pretty(&out).expect("serializable")

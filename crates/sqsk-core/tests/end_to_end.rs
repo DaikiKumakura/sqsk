@@ -349,6 +349,26 @@ fn sourmash_parity() {
                     .collect::<Vec<_>>(),
                 wa
             );
+            // The sampled spectrum equals the one counted from sourmash's
+            // abundances, with tau = (max_hash + 1) / 2^64.
+            let mut want = std::collections::BTreeMap::new();
+            for a in &wa {
+                *want.entry(*a).or_insert(0u64) += 1;
+            }
+            let sp = sqsk_spectrum::Spectrum::from_fracminhash(mh).unwrap();
+            assert_eq!(
+                sp.sample_histogram()
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+                want
+            );
+            let tau = (c["max_hash"].as_u64().unwrap() as f64 + 1.0) / 2f64.powi(64);
+            assert_eq!(sp.tau(), tau);
+            assert_eq!(
+                sp.frequency(1).value,
+                want.get(&1).copied().unwrap_or(0) as f64 / tau
+            );
+            let rich = set.spectrum().unwrap();
+            assert_eq!(rich["sample_distinct"], wa.len() as u64);
         }
         assert_eq!(
             sqsk_core::sourmash::signature_md5(k, mh),

@@ -93,5 +93,12 @@ Each ADR records a consequential decision, its rationale and status.
 - Rejected: DataSketches `FrequentLongsSketch` (a Misra–Gries variant, not SpaceSaving); paper-only verification (a public implementation exists).
 - Merge is not in stream-lib; it follows parallel SpaceSaving (Cafaro et al. 2016) and is verified by the guarantees (bounds contain the true count; overestimate at most N/k), also after further updates. Merged counters are laid out by ascending count, ties by ascending item.
 - The fixture is generated locally and in the CI reference job with JDK 21.
+
+## ADR-0017 — Sampled frequency spectrum
+- Status: accepted (owner decision, 2026-12-10).
+- The fixed-threshold sample of MEMO section 16.2 (each distinct element kept when its hash is at most `max_hash`, with its exact multiplicity) is exactly a FracMinHash with abundances. SQSK computes the spectrum from `fmh-abund` blocks instead of storing a second copy; block type 0x0301 stays reserved and unused until a variant needs its own payload (e.g. adaptive sampling).
+- `tau = (max_hash + 1) / 2^64`. Estimates are Horvitz–Thompson: `F_r = f_r / tau`, standard error `sqrt(f_r (1 - tau)) / tau`; moments and richness likewise. An unobserved `r` gets estimate and standard error 0. Ratios (abundance distribution, saturation `1 - distinct / total`, Good–Turing coverage `1 - F_1 / total`) carry no standard error.
+- Verification: the sample equals sourmash 4.9.4 abundance signatures (existing parity), and the estimators are tested statistically against known populations. No ntCard comparison (different estimator; not available on Windows).
+- Merging `fmh-abund` sums multiplicities, which is correct only for disjoint observation shards; detecting overlapping provenance (MEMO 16.2 merge rules 3–5) belongs to the provenance DAG.
 - Properties: no panic or unbounded allocation on any input; anything that decodes re-encodes to bytes that decode to the same sketch.
 - Release builds keep integer overflow checks on (`[profile.release] overflow-checks = true`); `cargo test --release` uses that profile, so tests now catch overflows. Enabling it found: an overflowing `u8` sum in an ExaLogLog error message (found by the first fuzz run), and intermediate underflows in `d - u + v` (ExaLogLog estimator and martingale) whose wrapped result was nonetheless correct; the UltraLogLog merge now states hash4j's Java shift semantics with `wrapping_shl`. No released estimate changed.
