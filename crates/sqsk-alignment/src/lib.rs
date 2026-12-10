@@ -19,7 +19,9 @@
 use noodles_bam as bam;
 use noodles_sam as sam;
 use sam::alignment::RecordBuf;
+use sam::alignment::record::cigar::op::Kind as OpKind;
 use sqsk_fastx::Record;
+use sqsk_profile::Anchor;
 use std::fmt;
 use std::io::{self, BufRead};
 
@@ -155,18 +157,114 @@ impl AlignmentReader {
         self.stats
     }
 
+    fn read_next(&mut self) -> Result<bool, AlignmentError> {
+        let n = match &mut self.inner {
+            Inner::Sam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+            Inner::Bam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+        };
+        if n > 0 {
+            self.stats.records += 1;
+        }
+        Ok(n > 0)
+    }
+
+    /// Next alignment-position element (reference name, 0x00, 1-based
+    /// position as 8-byte little-endian, strand byte) into `buf`:
+    /// `Some(true)` for a mapped primary record, `Some(false)` for a skipped
+    /// record (unmapped, secondary, supplementary), `None` at the end.
+    pub fn next_position(
+        &mut self,
+        anchor: Anchor,
+        buf: &mut Vec<u8>,
+    ) -> Result<Option<bool>, AlignmentError> {
+        if !self.read_next()? {
+            return Ok(None);
+        }
+        let flags = self.buf.flags();
+        if flags.is_secondary() {
+            self.stats.secondary += 1;
+            return Ok(Some(false));
+        }
+        if flags.is_supplementary() {
+            self.stats.supplementary += 1;
+            return Ok(Some(false));
+        }
+        if flags.is_unmapped() {
+            return Ok(Some(false));
+        }
+        let rec = self.stats.records;
+        let bad = |m: &str| AlignmentError(format!("record {rec}: {m}"));
+        let id = self
+            .buf
+            .reference_sequence_id()
+            .ok_or_else(|| bad("mapped record without reference"))?;
+        let (name, _) = self
+            .header
+            .reference_sequences()
+            .get_index(id)
+            .ok_or_else(|| bad("reference not in the header"))?;
+        let start = usize::from(
+            self.buf
+                .alignment_start()
+                .ok_or_else(|| bad("mapped record without POS"))?,
+        ) as i64;
+        let ops: &[sam::alignment::record::cigar::Op] = self.buf.cigar().as_ref();
+        if ops.is_empty() {
+            return Err(bad("mapped record without CIGAR"));
+        }
+        let clip = |o: &&sam::alignment::record::cigar::Op| {
+            matches!(o.kind(), OpKind::SoftClip | OpKind::HardClip)
+        };
+        let reverse = flags.is_reverse_complemented();
+        let pos = match anchor {
+            Anchor::Leftmost => start,
+            Anchor::FivePrime if !reverse => {
+                start
+                    - ops
+                        .iter()
+                        .take_while(clip)
+                        .map(|o| o.len() as i64)
+                        .sum::<i64>()
+            }
+            Anchor::FivePrime => {
+                let span: i64 = ops
+                    .iter()
+                    .filter(|o| {
+                        matches!(
+                            o.kind(),
+                            OpKind::Match
+                                | OpKind::Deletion
+                                | OpKind::Skip
+                                | OpKind::SequenceMatch
+                                | OpKind::SequenceMismatch
+                        )
+                    })
+                    .map(|o| o.len() as i64)
+                    .sum();
+                start + span - 1
+                    + ops
+                        .iter()
+                        .rev()
+                        .take_while(clip)
+                        .map(|o| o.len() as i64)
+                        .sum::<i64>()
+            }
+        };
+        buf.clear();
+        buf.extend_from_slice(name);
+        buf.push(0);
+        buf.extend_from_slice(&pos.to_le_bytes());
+        buf.push(if reverse { b'-' } else { b'+' });
+        Ok(Some(true))
+    }
+
     /// Next read (skipping secondary and supplementary records); `false` at
     /// the end.
     pub fn next_record(&mut self, rec: &mut Record) -> Result<bool, AlignmentError> {
         loop {
-            let n = match &mut self.inner {
-                Inner::Sam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
-                Inner::Bam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
-            };
-            if n == 0 {
+            if !self.read_next()? {
                 return Ok(false);
             }
-            self.stats.records += 1;
             let flags = self.buf.flags();
             if flags.is_secondary() {
                 self.stats.secondary += 1;

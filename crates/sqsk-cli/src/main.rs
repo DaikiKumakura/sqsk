@@ -37,6 +37,16 @@ enum ProfileName {
     ReadId,
     /// sourmash-compatible DNA k-mers (seed 42 hash, `--sketch fmh`).
     SourmashDna,
+    /// Mapping position and strand of mapped primary alignments (SAM/BAM).
+    AlignmentPosition,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AnchorName {
+    /// Unclipped 5' end (duplicate-marking definition).
+    FivePrime,
+    /// SAM POS (leftmost aligned base).
+    Leftmost,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -80,6 +90,9 @@ enum Command {
         /// Keep a trailing /1 or /2 as part of the read identifier.
         #[arg(long)]
         keep_mate_suffix: bool,
+        /// Position used by alignment-position.
+        #[arg(long, value_enum, default_value = "five-prime")]
+        anchor: AnchorName,
         /// Sketches: ell[:t,d,p], hll[:p], ull[:p], fmh[:scaled], fmh-abund[:scaled], theta[:lg_k], hllpp[:p[,sp]], exact[:capacity]; repeat the flag.
         /// Default: ell and exact (fmh for sourmash-dna).
         #[arg(long = "sketch")]
@@ -377,6 +390,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
             reject_u,
             namespace,
             keep_mate_suffix,
+            anchor,
             sketches,
             seed,
             codec,
@@ -401,6 +415,12 @@ fn run(cli: Cli) -> Result<(), CliError> {
                     split_mate_suffix: !keep_mate_suffix,
                 },
                 ProfileName::SourmashDna => Profile::SourmashDna { k: kmer },
+                ProfileName::AlignmentPosition => Profile::AlignmentPosition {
+                    anchor: match anchor {
+                        AnchorName::FivePrime => sqsk_profile::Anchor::FivePrime,
+                        AnchorName::Leftmost => sqsk_profile::Anchor::Leftmost,
+                    },
+                },
             };
             let sourmash = matches!(profile, Profile::SourmashDna { .. });
             let sketches = if sketches.is_empty() {

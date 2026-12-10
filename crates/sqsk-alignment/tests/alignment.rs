@@ -120,3 +120,39 @@ proptest::proptest! {
         drain(if sam { Kind::Sam } else { Kind::Bam }, bytes);
     }
 }
+
+#[test]
+fn positions_equal_bedtools_bamtobed() {
+    let tsv = std::fs::read_to_string(format!("{}expected_positions.tsv", dir())).unwrap();
+    let rows: Vec<Vec<&str>> = tsv.lines().map(|l| l.split('\t').collect()).collect();
+    let raw = std::fs::read(format!("{}input.bam", dir())).unwrap();
+    let mut bam = Vec::new();
+    flate2::read::MultiGzDecoder::new(&raw[..])
+        .read_to_end(&mut bam)
+        .unwrap();
+    let mut clipped = 0;
+    for (anchor, col) in [
+        (sqsk_profile::Anchor::Leftmost, 1),
+        (sqsk_profile::Anchor::FivePrime, 2),
+    ] {
+        let mut r =
+            AlignmentReader::new(Kind::Bam, Box::new(std::io::Cursor::new(bam.clone()))).unwrap();
+        let mut buf = Vec::new();
+        let mut got = Vec::new();
+        while let Some(kept) = r.next_position(anchor, &mut buf).unwrap() {
+            if kept {
+                got.push(buf.clone());
+            }
+        }
+        assert_eq!(got.len(), rows.len());
+        for (g, row) in got.iter().zip(&rows) {
+            let mut want = row[0].as_bytes().to_vec();
+            want.push(0);
+            want.extend_from_slice(&row[col].parse::<i64>().unwrap().to_le_bytes());
+            want.push(row[3].as_bytes()[0]);
+            assert_eq!(g, &want, "{row:?}");
+            clipped += usize::from(row[1] != row[2]);
+        }
+    }
+    assert!(clipped > 20, "fixture exercises clips and reverse strands");
+}

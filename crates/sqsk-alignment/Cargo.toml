@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 sqsk-fastx = { path = "../sqsk-fastx" }
+sqsk-profile = { path = "../sqsk-profile" }
 noodles-sam = "0.95"
 noodles-bam = "0.100"
 

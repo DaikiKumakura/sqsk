@@ -77,6 +77,33 @@ pub enum Profile {
         /// k-mer length, 1..=1024.
         k: usize,
     },
+    /// Mapping position and orientation of each mapped primary alignment
+    /// (SAM/BAM input only): reference name, position, strand.
+    AlignmentPosition {
+        /// Which coordinate is the position.
+        anchor: Anchor,
+    },
+}
+
+/// Position of an alignment used by [`Profile::AlignmentPosition`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anchor {
+    /// SAM POS: leftmost aligned reference base (1-based), either strand.
+    Leftmost,
+    /// Unclipped 5' end (1-based): POS minus leading soft/hard clips on the
+    /// forward strand; aligned end plus trailing clips on the reverse strand
+    /// (the duplicate-marking definition of Picard and samtools markdup).
+    FivePrime,
+}
+
+impl Anchor {
+    /// Name used in descriptors and hash domains.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Leftmost => "leftmost",
+            Self::FivePrime => "five-prime",
+        }
+    }
 }
 
 /// Counters accumulated during extraction.
@@ -115,7 +142,13 @@ impl Profile {
             Self::ReadSequence { .. } => "read-sequence",
             Self::ReadId { .. } => "read-id",
             Self::SourmashDna { .. } => "sourmash-dna",
+            Self::AlignmentPosition { .. } => "alignment-position",
         }
+    }
+
+    /// Whether elements come from alignment records (SAM/BAM input).
+    pub fn needs_alignments(&self) -> bool {
+        matches!(self, Self::AlignmentPosition { .. })
     }
 
     /// Profile version; bumped whenever element identity could change.
@@ -146,6 +179,9 @@ impl Profile {
                 format!("sqsk/read-id/v1/mate-suffix={split_mate_suffix}/ns={namespace}")
             }
             Self::SourmashDna { k } => format!("sourmash/dna/k={k}"),
+            Self::AlignmentPosition { anchor } => {
+                format!("sqsk/alignment-position/v1/anchor={}", anchor.name())
+            }
         }
     }
 
@@ -230,6 +266,24 @@ impl Profile {
                     json!("hash values equal sourmash DNA MinHash hashes for the same k and seed");
                 d
             }
+            Self::AlignmentPosition { anchor } => {
+                let mut d = common(
+                    "mapping position and strand of a mapped primary alignment",
+                    "reference name bytes, 0x00, position as 8-byte little-endian (1-based), strand byte '+' or '-'",
+                    json!({"anchor": anchor.name(), "position": match anchor {
+                        Anchor::Leftmost => "SAM POS (leftmost aligned reference base)",
+                        Anchor::FivePrime => "unclipped 5' end: forward POS - leading S/H clips; reverse aligned end + trailing S/H clips",
+                    }}),
+                    "unmapped, secondary and supplementary records are skipped and counted as filtered; duplicate and QC-fail records are kept",
+                    "strand of the alignment (FLAG 0x10)",
+                );
+                d["input_format_constraints"] = json!(["SAM", "BAM"]);
+                d["reference_requirements"] = json!(
+                    "reference names as in the SAM header; comparable only under the same reference naming"
+                );
+                d["parameters"] = json!({"anchor": anchor.name()});
+                d
+            }
         }
     }
 
@@ -287,6 +341,9 @@ impl Profile {
                 emit(buf);
                 Ok(())
             }
+            Self::AlignmentPosition { .. } => Err(ProfileError(
+                "the alignment-position profile needs SAM or BAM input".into(),
+            )),
             Self::ReadId {
                 namespace,
                 split_mate_suffix,

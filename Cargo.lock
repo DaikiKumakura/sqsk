@@ -1343,6 +1343,7 @@ dependencies = [
  "noodles-sam",
  "proptest",
  "sqsk-fastx",
+ "sqsk-profile",
 ]
 
 [[package]]

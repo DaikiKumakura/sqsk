@@ -168,6 +168,11 @@
   implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["bam_reads_equal_samtools_fastq: every read identical to samtools 1.25 fastq of a BAM written by samtools (ADR-0020)", "sam_reads_equal_samtools_fastq_up_to_case", "bam_and_samtools_fastq_give_identical_sketches for dna-kmer, read-sequence and read-id", "missing_seq_on_primary_is_an_error", "corrupted_input_never_panics"]}
+- id: SQSK-BIO-006
+  description: alignment-position profile (reference, position, strand of mapped primary alignments) with leftmost or unclipped 5' anchor
+  implementation: [crates/sqsk-profile/src/lib.rs, crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["positions_equal_bedtools_bamtobed: 467 alignments with clips, indels and both strands equal bedtools 2.31.1 bamtobed spans (5' clip adjustment computed in scripts/reference/alignment_positions.py) for both anchors (ADR-0021)", "alignment_position_profile_counts_distinct_positions"]}
 - {id: SQSK-BIO-003, description: "Remaining formats (CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 

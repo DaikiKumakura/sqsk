@@ -743,11 +743,31 @@ impl SketchSet {
             // SAM/BAM: reads in their original orientation (sqsk-alignment).
             let mut reader =
                 sqsk_alignment::AlignmentReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
-            while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
-                set.add_record(&rec, &mut buf)?;
+            if let Profile::AlignmentPosition { anchor } = set.profile {
+                while let Some(kept) = reader
+                    .next_position(anchor, &mut buf)
+                    .map_err(|e| in_err(&e))?
+                {
+                    set.stats.records += 1;
+                    if kept {
+                        set.add_element(&buf);
+                    } else {
+                        set.stats.filtered += 1;
+                    }
+                }
+            } else {
+                while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
+                    set.add_record(&rec, &mut buf)?;
+                }
             }
             kind.media_type()
         } else {
+            if set.profile.needs_alignments() {
+                return Err(Error::Input(format!(
+                    "{path}: the {} profile needs SAM or BAM input",
+                    set.profile.id()
+                )));
+            }
             let mut reader = sqsk_fastx::Reader::new(input.reader);
             while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
                 set.add_record(&rec, &mut buf)?;
@@ -771,6 +791,15 @@ impl SketchSet {
             name,
         });
         Ok(set)
+    }
+
+    /// Add one encoded element (counted in the statistics).
+    pub fn add_element(&mut self, e: &[u8]) {
+        self.stats.elements += 1;
+        let h = self.hasher.hash(e);
+        for s in self.sketches.iter_mut() {
+            s.add(h);
+        }
     }
 
     /// Add one parsed record.
@@ -1591,6 +1620,13 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
         "read-id" => Profile::ReadId {
             namespace: d["parameters"]["namespace"].as_str()?.into(),
             split_mate_suffix: d["parameters"]["split_mate_suffix"].as_bool()?,
+        },
+        "alignment-position" => Profile::AlignmentPosition {
+            anchor: match d["parameters"]["anchor"].as_str()? {
+                "leftmost" => sqsk_profile::Anchor::Leftmost,
+                "five-prime" => sqsk_profile::Anchor::FivePrime,
+                _ => return None,
+            },
         },
         _ => return None,
     };

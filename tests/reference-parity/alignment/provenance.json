@@ -1,1 +1,1 @@
-{"reference":"samtools","version":"1.25","generator":"scripts/reference/gen_alignment_vectors.sh","command":"samtools fastq input.bam"}
+{"reference":"samtools 1.25, bedtools v2.31.1","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar"]}

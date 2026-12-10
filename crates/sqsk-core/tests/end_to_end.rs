@@ -848,3 +848,46 @@ fn bam_and_samtools_fastq_give_identical_sketches() {
         assert_eq!(sam.sources()[0].media_type, "text/x-sam");
     }
 }
+
+#[test]
+fn alignment_position_profile_counts_distinct_positions() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    );
+    let tsv = std::fs::read_to_string(format!("{dir}expected_positions.tsv")).unwrap();
+    for (anchor, col) in [
+        (sqsk_profile::Anchor::Leftmost, 1),
+        (sqsk_profile::Anchor::FivePrime, 2),
+    ] {
+        let distinct: HashSet<(String, String, String)> = tsv
+            .lines()
+            .map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                (f[0].into(), f[col].into(), f[3].into())
+            })
+            .collect();
+        let mut c = cfg();
+        c.profile = Profile::AlignmentPosition { anchor };
+        c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+        let set = SketchSet::build(&c, &format!("{dir}input.bam")).unwrap();
+        assert_eq!(
+            set.sketches()[0].estimate().value,
+            Some(distinct.len() as f64)
+        );
+        assert_eq!(set.stats().elements, tsv.lines().count() as u64);
+        assert!(set.stats().filtered > 0);
+        // The descriptor round-trips.
+        let back = SketchSet::from_bytes(&set.to_bytes(Codec::Zstd).unwrap()).unwrap();
+        assert_eq!(back.profile(), set.profile());
+    }
+    // FASTQ input is rejected for an alignment profile.
+    let mut c = cfg();
+    c.profile = Profile::AlignmentPosition {
+        anchor: sqsk_profile::Anchor::FivePrime,
+    };
+    let e = SketchSet::build(&c, &format!("{dir}expected.fastq"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("needs SAM or BAM"), "{e}");
+}
