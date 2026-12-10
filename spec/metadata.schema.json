@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DaikiKumakura/sqsk/spec/metadata.schema.json",
+  "title": "SQSK container metadata, format version 0.1",
+  "description": "Canonical JSON (RFC 8785) metadata of a .sqsk container; see spec/format-v0.md.",
+  "type": "object",
+  "required": ["format_version", "producer", "source", "profiles", "sketch_descriptors",
+               "reference_identifiers", "provenance", "statistics", "required_features", "extensions"],
+  "properties": {
+    "format_version": {"const": "0.1"},
+    "producer": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "source": {
+      "oneOf": [
+        {"$ref": "#/$defs/source"},
+        {
+          "type": "object",
+          "required": ["media_type", "inputs"],
+          "properties": {
+            "media_type": {"const": "application/x-sqsk-merge"},
+            "inputs": {"type": "array", "items": {"$ref": "#/$defs/source"}}
+          }
+        }
+      ]
+    },
+    "profiles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["profile_id", "profile_version", "hash_domain", "parameters"],
+        "properties": {
+          "profile_id": {"type": "string", "minLength": 1},
+          "profile_version": {"type": "integer", "minimum": 1},
+          "hash_domain": {"type": "string", "minLength": 1},
+          "parameters": {"type": "object"}
+        }
+      }
+    },
+    "sketch_descriptors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["algorithm", "block_index", "profile_index", "hash", "parameters", "wire_version", "default_estimator"],
+        "properties": {
+          "algorithm": {
+            "enum": ["exaloglog", "hyperloglog", "ultraloglog", "hyperloglogplusplus", "theta", "fracminhash",
+                     "bottom-k", "setsketch1", "setsketch2", "exact-small-set"]
+          },
+          "block_index": {"type": "integer", "minimum": 0},
+          "profile_index": {"type": "integer", "minimum": 0},
+          "hash": {
+            "type": "object",
+            "required": ["algorithm", "domain", "seed"],
+            "properties": {
+              "algorithm": {"type": "string", "minLength": 1},
+              "domain": {"type": "string", "minLength": 1},
+              "seed": {"$ref": "#/$defs/u64"}
+            }
+          },
+          "parameters": {"type": "object"},
+          "wire_version": {"type": "integer", "minimum": 1},
+          "default_estimator": {
+            "type": "object",
+            "required": ["id", "version"],
+            "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "integer", "minimum": 1}}
+          }
+        }
+      }
+    },
+    "reference_identifiers": {"type": "array"},
+    "provenance": {
+      "type": "object",
+      "required": ["producer", "producer_version", "parents"],
+      "properties": {
+        "producer": {"type": "string"},
+        "producer_version": {"type": "string"},
+        "parents": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      }
+    },
+    "statistics": {
+      "type": "object",
+      "required": ["exact"],
+      "properties": {
+        "exact": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["records", "bases", "elements", "filtered_elements"],
+              "properties": {
+                "records": {"$ref": "#/$defs/u64"},
+                "bases": {"$ref": "#/$defs/u64"},
+                "elements": {"$ref": "#/$defs/u64"},
+                "filtered_elements": {"$ref": "#/$defs/u64"}
+              }
+            }
+          ]
+        },
+        "exact_semantics": {"type": "string"}
+      }
+    },
+    "required_features": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "u64": {
+      "description": "Unsigned 64-bit integer: a JSON number up to 2^53 - 1, otherwise a decimal string.",
+      "oneOf": [
+        {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        {"type": "string", "pattern": "^(0|[1-9][0-9]*)$", "maxLength": 20}
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": ["media_type", "compression", "byte_length", "sha256"],
+      "properties": {
+        "media_type": {"type": "string"},
+        "compression": {"type": "string"},
+        "byte_length": {"$ref": "#/$defs/u64"},
+        "sha256": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[0-9a-f]{64}$"}]},
+        "logical_digest": {"type": ["string", "null"]},
+        "accessions": {"type": "array"},
+        "name": {"type": "string"}
+      }
+    }
+  }
+}

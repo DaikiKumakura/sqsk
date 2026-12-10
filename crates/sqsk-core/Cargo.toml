@@ -29,6 +29,7 @@ sqsk-profile = { path = "../sqsk-profile" }
 
 [dev-dependencies]
 proptest = "1"
+jsonschema = { version = "0.33", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [lints]

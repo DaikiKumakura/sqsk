@@ -241,7 +241,8 @@ impl SketchSpec {
         }
     }
 
-    fn create(self) -> AnySketch {
+    /// A new empty sketch for this specification.
+    pub fn create(self) -> AnySketch {
         match self {
             Self::ExaLogLog(c) => AnySketch::ExaLogLog(ExaLogLog::new(c)),
             Self::HyperLogLog(p) => AnySketch::HyperLogLog(HyperLogLog::new(p).expect("validated")),
@@ -288,7 +289,8 @@ impl AnySketch {
         }
     }
 
-    fn add(&mut self, h: u64) {
+    /// Insert a 64-bit element hash.
+    pub fn add(&mut self, h: u64) {
         match self {
             Self::ExaLogLog(s) => s.add(h),
             Self::HyperLogLog(s) => s.add(h),

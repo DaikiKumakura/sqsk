@@ -86,7 +86,8 @@ ECMAScript number formatting, minimal escaping), with these additional rules:
 - Required top-level fields: `format_version`, `producer`, `source`,
   `profiles`, `sketch_descriptors`, `reference_identifiers`, `provenance`,
   `statistics`, `required_features` and `extensions`.
-- A missing required field makes the file invalid.
+- A missing required field makes the file invalid. `spec/metadata.schema.json`
+  is the machine-readable schema of the metadata.
 - `statistics.exact` is either an object of exact counts or `null` when the
   counts are unknown (imported or derived sets, ADR-0012).
 - An unknown entry in `required_features` makes the file unreadable.
