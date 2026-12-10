@@ -1,7 +1,8 @@
 """Deterministic SAM test input for the alignment parity fixture.
 
 Covers paired/unpaired, forward/reverse, secondary, supplementary
-(hard-clipped), unmapped, duplicate and QC-fail records, N bases and
+(hard-clipped), unmapped, duplicate and QC-fail records, varied MAPQ, two
+read groups and records without RG, N bases and
 lower-case bases. Standard library only. Writes SAM to stdout.
 """
 import random
@@ -20,14 +21,19 @@ def qual(n):
     return "".join(chr(33 + r.randrange(2, 41)) for _ in range(n))
 
 
-out = ["@HD\tVN:1.6\tSO:unsorted", "@SQ\tSN:chr1\tLN:%d" % len(ref), "@RG\tID:rg1\tSM:s1"]
+out = ["@HD\tVN:1.6\tSO:unsorted", "@SQ\tSN:chr1\tLN:%d" % len(ref), "@RG\tID:rg1\tSM:s1", "@RG\tID:rg2\tSM:s1"]
+# MAPQ and read groups come from a separate generator so the records above
+# stay as they were; some records have no RG tag.
+r2 = random.Random(29)
 
 
 def rec(name, flag, pos, cigar, seq, q, extra=""):
     rname = "chr1" if not flag & 4 else "*"
     p = pos if not flag & 4 else 0
-    mapq = 60 if not flag & 4 else 0
-    out.append("\t".join([name, str(flag), rname, str(p), str(mapq), cigar, "*", "0", "0", seq, q]) + ("\t" + extra if extra else ""))
+    mapq = r2.choice([0, 3, 15, 19, 20, 37, 60, 60, 60, 60]) if not flag & 4 else 0
+    rg = r2.choice(["rg1", "rg1", "rg2", None])
+    tags = [t for t in (extra, "RG:Z:" + rg if rg else "") if t]
+    out.append("\t".join([name, str(flag), rname, str(p), str(mapq), cigar, "*", "0", "0", seq, q] + tags))
 
 
 for i in range(300):
