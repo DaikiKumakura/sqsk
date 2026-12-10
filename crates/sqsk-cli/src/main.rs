@@ -162,6 +162,11 @@ enum Command {
         /// Overwrite an existing output file.
         #[arg(long)]
         force: bool,
+        /// When inputs share or may share source observations, keep only the
+        /// set sketches (drop Count-Min, SpaceSaving, ProbMinHash and
+        /// abundances) instead of failing.
+        #[arg(long)]
+        drop_additive: bool,
     },
     /// Compare two SQSK files: Jaccard, containment and intersection per sketch (JSON).
     Compare {
@@ -639,22 +644,13 @@ fn run(cli: Cli) -> Result<(), CliError> {
             output,
             codec,
             force,
+            drop_additive,
         } => {
             let mut merged: Option<SketchSet> = None;
             let mut parents: Vec<String> = Vec::new();
             for f in &files {
                 let bytes = read_file(f)?;
                 let digest = hex(&bytes[bytes.len().saturating_sub(sqsk_format::FOOTER_LEN)..]);
-                if parents.contains(&digest) {
-                    return Err(err(
-                        4,
-                        "incompatible",
-                        format!(
-                            "{}: identical to an earlier input; exact sums would double count",
-                            f.display()
-                        ),
-                    ));
-                }
                 let with_path = |e: Error| {
                     let mut c = CliError::from(e);
                     c.message = format!("{}: {}", f.display(), c.message);
@@ -663,7 +659,14 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 let s = SketchSet::from_bytes(&bytes).map_err(with_path)?;
                 match merged.as_mut() {
                     None => merged = Some(s),
-                    Some(m) => m.merge(&s).map_err(with_path)?,
+                    Some(m) => match m.merge_with(&s, drop_additive).map_err(with_path)? {
+                        sqsk_core::Overlap::Disjoint => {}
+                        o => eprintln!(
+                            "sqsk: {}: source observations {} with earlier inputs; additive values not summed",
+                            f.display(),
+                            o.name()
+                        ),
+                    },
                 }
                 parents.push(digest);
             }

@@ -10,7 +10,7 @@ out="$here/../../tests/reference-parity/countmin/vectors.json"
 mkdir -p "$(dirname "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-curl -sSfL -o "$work/ds.jar" "$M/org/apache/datasketches/datasketches-java/$DS/datasketches-java-$DS.jar"
+curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$work/ds.jar" "$M/org/apache/datasketches/datasketches-java/$DS/datasketches-java-$DS.jar"
 mkdir "$work/classes"
 javac -nowarn -d "$work/classes" -cp "$work/ds.jar" "$here/CountMinVectors.java"
 body="$(java -cp "$work/classes:$work/ds.jar" CountMinVectors)"

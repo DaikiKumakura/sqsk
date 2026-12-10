@@ -338,6 +338,39 @@ impl SketchSpec {
 }
 
 impl AnySketch {
+    /// Whether the sketch holds additive observation counts (frequencies,
+    /// abundances, weights) that a merge of overlapping sources would double.
+    pub fn is_additive(&self) -> bool {
+        match self {
+            Self::CountMin(_) | Self::SpaceSaving(_) | Self::ProbMinHash(_) => true,
+            Self::FracMinHash(m) => m.track_abundance(),
+            Self::BottomK(b) => b.track_abundance(),
+            _ => false,
+        }
+    }
+
+    /// The sketch without its additive part: unchanged for set sketches,
+    /// abundances stripped from FracMinHash and bottom-k, `None` for purely
+    /// additive sketches.
+    pub fn without_additive(&self) -> Option<Self> {
+        match self {
+            Self::CountMin(_) | Self::SpaceSaving(_) | Self::ProbMinHash(_) => None,
+            Self::FracMinHash(m) if m.track_abundance() => {
+                let h: Vec<u64> = m.hashes().collect();
+                Some(Self::FracMinHash(
+                    FracMinHash::from_parts(m.scaled(), &h, None).expect("valid sketch"),
+                ))
+            }
+            Self::BottomK(b) if b.track_abundance() => {
+                let h: Vec<u64> = b.hashes().collect();
+                Some(Self::BottomK(
+                    BottomK::from_parts(b.k(), &h, None).expect("valid sketch"),
+                ))
+            }
+            other => Some(other.clone()),
+        }
+    }
+
     /// Algorithm name.
     pub fn algorithm(&self) -> &'static str {
         match self {
@@ -554,6 +587,31 @@ impl AnySketch {
 /// seed). Bucket hashing only; element hashes carry the set's own seed.
 pub const COUNT_MIN_SEED: u64 = 9001;
 
+/// Relation between the source observations of two sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overlap {
+    /// The same sources.
+    Identical,
+    /// No source in common.
+    Disjoint,
+    /// Some sources in common.
+    Partial,
+    /// At least one side has no recorded sources.
+    Unknown,
+}
+
+impl Overlap {
+    /// Short name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Identical => "identical",
+            Self::Disjoint => "disjoint",
+            Self::Partial => "partial",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Set operation for [`SketchSet::set_operation`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetOp {
@@ -589,6 +647,8 @@ pub struct SketchSet {
     stats_known: bool,
     sources: Vec<SourceInfo>,
     parents: Vec<String>,
+    /// Additive sketches removed by a merge of overlapping observations.
+    dropped_additive: Vec<String>,
     /// Optional blocks this version does not understand, preserved on copy.
     opaque_blocks: Vec<Block>,
     /// Metadata `extensions`, preserved on copy.
@@ -662,6 +722,7 @@ impl SketchSet {
             stats_known: true,
             sources: vec![],
             parents: vec![],
+            dropped_additive: vec![],
             opaque_blocks: vec![],
             extensions: json!({}),
             reference_identifiers: json!([]),
@@ -842,16 +903,117 @@ impl SketchSet {
     /// Exact statistics are summed (they count records/elements with
     /// multiplicity across inputs); distinct counts come from the sketches.
     pub fn merge(&mut self, other: &Self) -> Result<(), Error> {
+        self.merge_with(other, false).map(|_| ())
+    }
+
+    /// Observed sources: the SHA-256 digests of their bytes, sorted; `None`
+    /// when unknown (no recorded source, e.g. imported or derived sets).
+    pub fn observation_scope(&self) -> Option<Vec<String>> {
+        if self.sources.is_empty() {
+            return None;
+        }
+        let mut v: Vec<String> = self.sources.iter().map(|s| s.sha256.clone()).collect();
+        v.sort();
+        v.dedup();
+        Some(v)
+    }
+
+    /// How the observations of two sets relate.
+    pub fn observation_overlap(&self, other: &Self) -> Overlap {
+        match (self.observation_scope(), other.observation_scope()) {
+            (Some(a), Some(b)) if a == b => Overlap::Identical,
+            (Some(a), Some(b)) if a.iter().all(|x| b.binary_search(x).is_err()) => {
+                Overlap::Disjoint
+            }
+            (Some(_), Some(_)) => Overlap::Partial,
+            _ => Overlap::Unknown,
+        }
+    }
+
+    /// Provenance-aware merge (MEMO section 20):
+    /// - identical observations: the result equals `self` (set sketches are
+    ///   idempotent and additive values must not double count);
+    /// - disjoint observations: set sketches are united and additive values
+    ///   (statistics, Count-Min, SpaceSaving, abundances) summed;
+    /// - partial or unknown overlap: set sketches are united and statistics
+    ///   become unknown; additive sketches are an error unless
+    ///   `drop_additive`, which removes Count-Min and SpaceSaving and strips
+    ///   abundances, recording what was dropped.
+    pub fn merge_with(&mut self, other: &Self, drop_additive: bool) -> Result<Overlap, Error> {
         self.check_comparable(other)?;
         if self.sketches.len() != other.sketches.len() {
             return Err(Error::Incompatible("different numbers of sketches".into()));
         }
-        let mut merged = self.sketches.clone();
-        for (a, b) in merged.iter_mut().zip(&other.sketches) {
-            a.merge(b)?;
+        let overlap = self.observation_overlap(other);
+        match overlap {
+            Overlap::Identical => {
+                for (a, b) in self.sketches.iter().zip(&other.sketches) {
+                    if a.algorithm() != b.algorithm() {
+                        return Err(Error::Incompatible("sketch lists differ".into()));
+                    }
+                }
+                self.merge_rest_metadata();
+            }
+            Overlap::Disjoint => {
+                let mut merged = self.sketches.clone();
+                for (a, b) in merged.iter_mut().zip(&other.sketches) {
+                    a.merge(b)?;
+                }
+                self.merge_rest(other, merged);
+            }
+            Overlap::Partial | Overlap::Unknown => {
+                let additive: Vec<&'static str> = self
+                    .sketches
+                    .iter()
+                    .chain(&other.sketches)
+                    .filter(|s| s.is_additive())
+                    .map(|s| s.algorithm())
+                    .collect();
+                if !additive.is_empty() && !drop_additive {
+                    return Err(Error::Incompatible(format!(
+                        "the inputs share or may share source observations ({}); additive sketches ({}) would double count. \
+                         Merge with --drop-additive to keep only the set sketches",
+                        overlap.name(),
+                        additive.join(", ")
+                    )));
+                }
+                let mut merged = Vec::new();
+                let mut dropped = Vec::new();
+                for (a, b) in self.sketches.iter().zip(&other.sketches) {
+                    match (a.without_additive(), b.without_additive()) {
+                        (Some(mut x), Some(y)) => {
+                            if a.is_additive() {
+                                dropped.push(format!("{} abundances", a.algorithm()));
+                            }
+                            x.merge(&y)?;
+                            merged.push(x);
+                        }
+                        _ => dropped.push(a.algorithm().to_string()),
+                    }
+                }
+                if merged.is_empty() {
+                    return Err(Error::Incompatible(
+                        "no set sketch remains after dropping additive sketches".into(),
+                    ));
+                }
+                self.merge_rest(other, merged);
+                self.forget_stats();
+                for d in dropped {
+                    if !self.dropped_additive.contains(&d) {
+                        self.dropped_additive.push(d);
+                    }
+                }
+            }
         }
-        self.merge_rest(other, merged);
-        Ok(())
+        Ok(overlap)
+    }
+
+    /// Metadata reset shared by every merge outcome.
+    fn merge_rest_metadata(&mut self) {
+        self.opaque_blocks.clear();
+        self.extensions = json!({});
+        self.reference_identifiers = json!([]);
+        self.parents.clear();
     }
 
     fn check_comparable(&self, other: &Self) -> Result<(), Error> {
@@ -1097,14 +1259,20 @@ impl SketchSet {
         if !other.stats_known {
             self.forget_stats();
         }
-        self.sources.extend(other.sources.iter().cloned());
+        for s in &other.sources {
+            if !self.sources.iter().any(|x| x.sha256 == s.sha256) {
+                self.sources.push(s.clone());
+            }
+        }
+        for d in &other.dropped_additive {
+            if !self.dropped_additive.contains(d) {
+                self.dropped_additive.push(d.clone());
+            }
+        }
         // Opaque blocks and extensions cannot be merged meaningfully; a merge
         // result carries only what this version understands. Parents are set
         // by the caller to the direct inputs.
-        self.opaque_blocks.clear();
-        self.extensions = json!({});
-        self.reference_identifiers = json!([]);
-        self.parents.clear();
+        self.merge_rest_metadata();
     }
 
     /// Set the direct parents (SHA-256 container digests) of this set.
@@ -1162,7 +1330,12 @@ impl SketchSet {
             })
         };
         m["provenance"] = json!({"producer": "sqsk", "producer_version": VERSION, "parents": self.parents,
-                                 "parents_semantics": "SHA-256 footer digests of the direct input containers"});
+                                 "parents_semantics": "SHA-256 footer digests of the direct input containers",
+                                 "observation_scope": self.observation_scope(),
+                                 "observation_scope_semantics": "SHA-256 digests of the source bytes observed; null if unknown"});
+        if !self.dropped_additive.is_empty() {
+            m["provenance"]["dropped_additive"] = json!(self.dropped_additive);
+        }
         m
     }
 
@@ -1291,6 +1464,14 @@ impl SketchSet {
             Some(list) => list.iter().filter_map(source_from_json).collect(),
             None => source_from_json(src).into_iter().collect(),
         };
+        let dropped_additive = m["provenance"]["dropped_additive"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
         let parents = m["provenance"]["parents"]
             .as_array()
             .map(|a| {
@@ -1307,6 +1488,7 @@ impl SketchSet {
             stats_known,
             sources,
             parents,
+            dropped_additive,
             opaque_blocks,
             extensions: m["extensions"].clone(),
             reference_identifiers: m["reference_identifiers"].clone(),

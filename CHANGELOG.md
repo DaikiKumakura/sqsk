@@ -5,6 +5,8 @@
 - SpaceSaving heavy hitters (`spacesaving[:capacity]`, block 0x0303; default 1024) and the `top` command; `frequency` also reports SpaceSaving bounds. Counters are identical to stream-lib 2.9.8 `StreamSummary`; merge follows parallel SpaceSaving.
 - Sampled frequency spectrum (`spectrum` command on `fmh-abund` sketches): singletons, doubletons, histogram, richness, frequency moments with standard errors, abundance distribution, saturation and Good–Turing coverage.
 - ProbMinHash (`pmh[:m]`, block 0x0207; default 1024) with the probability Jaccard `J_P` and its standard error in `compare`; weights are exact multiplicities, so `J_P` is unchanged by sequencing depth. ProbMinHash blocks cannot be merged.
+- Provenance-aware merge: metadata records the observation scope (digests of the source bytes). Merging the same source twice is idempotent; disjoint sources are summed; partially overlapping or unknown sources refuse additive sketches unless `merge --drop-additive`, which keeps only the set sketches and records what was dropped.
+- Reference fixture downloads retry on transient HTTP errors.
 
 ## 0.3.1 — 2026-12-10
 - Metadata only: `CITATION.cff` gives a single license string so that Zenodo can archive the release (0.3.0 was rejected). The code is identical to 0.3.0 and remains dual-licensed MIT OR Apache-2.0.

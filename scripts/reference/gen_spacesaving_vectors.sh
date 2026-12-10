@@ -8,7 +8,7 @@ out="$here/../../tests/reference-parity/spacesaving/vectors.json"
 mkdir -p "$(dirname "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-curl -sSfL -o "$work/sl.jar" "https://repo1.maven.org/maven2/com/clearspring/analytics/stream/$SL/stream-$SL.jar"
+curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$work/sl.jar" "https://repo1.maven.org/maven2/com/clearspring/analytics/stream/$SL/stream-$SL.jar"
 mkdir "$work/classes"
 javac -nowarn -d "$work/classes" -cp "$work/sl.jar" "$here/SpaceSavingVectors.java"
 cp="$work/classes:$work/sl.jar"

@@ -122,13 +122,20 @@ fn build_stats_inspect_verify_merge() {
             .len(),
         2
     );
-    // merging a file with itself would double count exact sums: exit code 4
-    assert_eq!(
-        sqsk(&["merge", &s(&out), &s(&out), "-o", &s(&d.join("y.sqsk"))])
+    // merging a file with itself is idempotent: the same source is not
+    // counted twice (MEMO section 20)
+    let same = d.join("y.sqsk");
+    assert!(
+        sqsk(&["merge", &s(&out), &s(&out), "-o", &s(&same)])
             .status
-            .code(),
-        Some(4)
+            .success()
     );
+    let v1: serde_json::Value =
+        serde_json::from_slice(&sqsk(&["stats", "--json", &s(&out)]).stdout).unwrap();
+    let v2: serde_json::Value =
+        serde_json::from_slice(&sqsk(&["stats", "--json", &s(&same)]).stdout).unwrap();
+    assert_eq!(v1["exact"], v2["exact"]);
+    assert_eq!(v1["estimates"], v2["estimates"]);
     // provenance lists only direct parents, not grandparents
     let mm = d.join("mm.sqsk");
     assert!(

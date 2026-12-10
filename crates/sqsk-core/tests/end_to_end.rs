@@ -716,3 +716,72 @@ fn probminhash_compare_is_depth_invariant_and_merge_is_rejected() {
     let mut m = a.clone();
     assert!(m.merge(&b).is_err());
 }
+
+#[test]
+fn provenance_aware_merge() {
+    let mut c = cfg();
+    c.sketches = vec![
+        SketchSpec::parse("hll:12").unwrap(),
+        SketchSpec::parse("exact").unwrap(),
+        SketchSpec::parse("cms:3,256").unwrap(),
+        SketchSpec::parse("fmh-abund:1").unwrap(),
+    ];
+    let build = |name: &str, seed: u64| {
+        let fa = random_fasta(seed, 10, 300);
+        SketchSet::build(&c, &write_tmp(name, fa.as_bytes())).unwrap()
+    };
+    let (a, b, z) = (
+        build("prov-a.fa", 31),
+        build("prov-b.fa", 32),
+        build("prov-z.fa", 33),
+    );
+    // Same source twice: idempotent, nothing doubled.
+    let mut aa = a.clone();
+    assert_eq!(aa.merge_with(&a, false).unwrap(), Overlap::Identical);
+    assert_eq!(aa.sketches(), a.sketches());
+    assert_eq!(aa.stats().records, a.stats().records);
+    assert!(aa.stats_known());
+    // Disjoint sources: everything summed.
+    let mut ab = a.clone();
+    assert_eq!(ab.merge_with(&b, false).unwrap(), Overlap::Disjoint);
+    assert_eq!(ab.stats().records, 20);
+    assert_eq!(ab.observation_scope().unwrap().len(), 2);
+    // Partial overlap (AB vs A+Z): additive sketches refuse by default ...
+    let mut az = a.clone();
+    az.merge(&z).unwrap();
+    assert_eq!(ab.observation_overlap(&az), Overlap::Partial);
+    let mut r = ab.clone();
+    let e = r.merge_with(&az, false).unwrap_err().to_string();
+    assert!(
+        e.contains("count-min") && e.contains("--drop-additive"),
+        "{e}"
+    );
+    // ... and with drop_additive keep exact set semantics only.
+    assert_eq!(r.merge_with(&az, true).unwrap(), Overlap::Partial);
+    assert!(!r.stats_known());
+    let algos: Vec<&str> = r.sketches().iter().map(|s| s.algorithm()).collect();
+    assert!(!algos.contains(&"count-min"));
+    assert!(r.sketches().iter().all(|s| !s.is_additive()));
+    let mut abz = ab.clone();
+    abz.merge(&z).unwrap();
+    let exact = |s: &SketchSet| {
+        s.sketches()
+            .iter()
+            .find(|x| x.algorithm() == "exact-small-set")
+            .unwrap()
+            .estimate()
+            .value
+    };
+    assert_eq!(exact(&r), exact(&abz));
+    // The drop is recorded and survives a round trip.
+    let back = SketchSet::from_bytes(&r.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    let meta = back.summary();
+    assert!(meta["exact"].is_null());
+    let bytes = r.to_bytes(Codec::Uncompressed).unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("dropped_additive") && text.contains("count-min"));
+    // Unknown provenance (derived set) behaves like partial overlap.
+    let (derived, _) = a.set_operation(&b, SetOp::Intersection).unwrap();
+    assert_eq!(derived.observation_scope(), None);
+    assert_eq!(a.observation_overlap(&derived), Overlap::Unknown);
+}

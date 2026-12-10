@@ -78,7 +78,9 @@
       "properties": {
         "producer": {"type": "string"},
         "producer_version": {"type": "string"},
-        "parents": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        "parents": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "observation_scope": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}]},
+        "dropped_additive": {"type": "array", "items": {"type": "string"}, "minItems": 1}
       }
     },
     "statistics": {

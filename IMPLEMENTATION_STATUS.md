@@ -22,7 +22,7 @@ exists in the current release. The machine-readable matrix with evidence is
 | SpaceSaving | complete (`spacesaving`, `top` command; stream-lib parity; parallel merge) | — |
 | Sampled frequency spectrum | complete (`spectrum` command on `fmh-abund`; fixed threshold; sourmash sample parity, statistical verification) | adaptive sampling; provenance-aware merge with the DAG |
 | ProbMinHash | complete (`pmh`, probability Jaccard in `compare`; from the paper, statistical verification; merge rejected) | weighted Jaccard `sum min / sum max` (BagMinHash-type) if needed |
-| Provenance DAG | not implemented | 0.4 |
+| Provenance | parents, observation scope (source byte digests), overlap-aware merge (`merge --drop-additive`) | dataset/shard IDs, logical digests, transformation IDs, accessions, redaction, deterministic-build mode |
 | Container format | header, canonical metadata, directory, codecs, CRC32C, SHA-256 | — (JSON Schema `spec/metadata.schema.json`, golden files `tests/golden/`, fuzzing `fuzz/`) |
 | Input formats | FASTA, FASTQ (plain, gzip, BGZF, zstd, stdin) | SAM/BAM/CRAM, VCF/BCF, BED, GFF3/GTF, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow, bzip2, xz 0.5 |
 | Profiles | dna-kmer, read-sequence, read-id, sourmash-dna | remaining section 8.1 profiles 0.5 |

@@ -175,7 +175,11 @@
 - {id: SQSK-API-001, description: Python, R and C ABI bindings; DuckDB, verification: {status: pending, evidence: []}}
 - {id: SQSK-INT-001, description: "Integrations (samtools, SeqKit, sourmash, Kraken, preseq, MultiQC, Nextflow, Snakemake, GA4GH)", verification: {status: pending, evidence: []}}
 - {id: SQSK-INF-001, description: Catalog, similarity index, hierarchical cube, distributed merge, remote I/O, reports, verification: {status: pending, evidence: []}}
-- {id: SQSK-PROV-001, description: Provenance DAG (section 20), verification: {status: implementing, evidence: ["merge records parent container digests"]}}
+- id: SQSK-PROV-001
+  description: Provenance DAG (section 20)
+  implementation: [crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs, crates/sqsk-cli/tests/cli.rs]
+  verification: {status: implementing, evidence: ["merge records parent container digests", "provenance_aware_merge: identical sources idempotent, disjoint sources summed, partial/unknown overlap refuses additive sketches unless --drop-additive (ADR-0019)", "observation scope recorded in metadata and validated by the schema"], remaining: ["source dataset / shard identifiers distinct from byte digests", "logical digest", "transformation identifiers", "accessions, workflow run IDs, path redaction, deterministic-build mode"]}
 - id: SQSK-STAT-CAL-001
   description: Reported 95 % intervals cover the true distinct count at the nominal rate
   tests: [crates/sqsk-core/tests/calibration.rs]

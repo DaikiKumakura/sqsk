@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git clone -q https://github.com/dynatrace-research/exaloglog-paper.git "$work/ref"
 git -C "$work/ref" checkout -q "$REF_COMMIT"
-curl -sSfL -o "$work/hash4j.jar" "https://repo1.maven.org/maven2/com/dynatrace/hash4j/hash4j/$HASH4J/hash4j-$HASH4J.jar"
+curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$work/hash4j.jar" "https://repo1.maven.org/maven2/com/dynatrace/hash4j/hash4j/$HASH4J/hash4j-$HASH4J.jar"
 mkdir "$work/classes"
 javac -nowarn -d "$work/classes" -cp "$work/hash4j.jar" \
   "$work"/ref/java/src/main/java/com/dynatrace/exaloglogpaper/*.java "$here/ExaLogLogVectors.java"
