@@ -89,6 +89,11 @@ pub enum Profile {
         /// against it; `None` for trim-only normalisation.
         reference: Option<String>,
     },
+    /// Sample genotypes relative to each normalised allele (ADR-0024).
+    VariantGenotype {
+        /// As for [`Profile::VariantAllele`].
+        reference: Option<String>,
+    },
 }
 
 /// Position of an alignment used by [`Profile::AlignmentPosition`].
@@ -150,12 +155,31 @@ impl Profile {
             Self::SourmashDna { .. } => "sourmash-dna",
             Self::AlignmentPosition { .. } => "alignment-position",
             Self::VariantAllele { .. } => "variant-allele",
+            Self::VariantGenotype { .. } => "variant-genotype",
         }
     }
 
     /// Whether elements come from variant records (VCF/BCF input).
     pub fn needs_variants(&self) -> bool {
-        matches!(self, Self::VariantAllele { .. })
+        self.variant_reference().is_some()
+    }
+
+    /// Reference digest field of the variant profiles (`None` otherwise).
+    pub fn variant_reference(&self) -> Option<&Option<String>> {
+        match self {
+            Self::VariantAllele { reference } | Self::VariantGenotype { reference } => {
+                Some(reference)
+            }
+            _ => None,
+        }
+    }
+
+    /// The same variant profile against another reference digest.
+    pub fn with_variant_reference(&self, digest: Option<String>) -> Self {
+        match self {
+            Self::VariantGenotype { .. } => Self::VariantGenotype { reference: digest },
+            _ => Self::VariantAllele { reference: digest },
+        }
     }
 
     /// Whether elements come from alignment records (SAM/BAM input).
@@ -194,10 +218,12 @@ impl Profile {
             Self::AlignmentPosition { anchor } => {
                 format!("sqsk/alignment-position/v1/anchor={}", anchor.name())
             }
-            Self::VariantAllele { reference } => match reference {
-                Some(d) => format!("sqsk/variant-allele/v1/left-aligned/reference-sha256={d}"),
-                None => "sqsk/variant-allele/v1/trim-only".into(),
-            },
+            Self::VariantAllele { reference } | Self::VariantGenotype { reference } => {
+                match reference {
+                    Some(d) => format!("sqsk/{}/v1/left-aligned/reference-sha256={d}", self.id()),
+                    None => format!("sqsk/{}/v1/trim-only", self.id()),
+                }
+            }
         }
     }
 
@@ -300,7 +326,7 @@ impl Profile {
                 d["parameters"] = json!({"anchor": anchor.name()});
                 d
             }
-            Self::VariantAllele { reference } => {
+            Self::VariantAllele { reference } | Self::VariantGenotype { reference } => {
                 let mut d = common(
                     "normalised biallelic allele (one per ALT of each record)",
                     "contig bytes, 0x00, 1-based position as 8-byte little-endian, REF bytes, 0x00, ALT bytes (upper case)",
@@ -322,6 +348,18 @@ impl Profile {
                     None => json!("none (trim-only)"),
                 };
                 d["parameters"] = json!({"reference_sha256": reference});
+                if let Self::VariantGenotype { .. } = self {
+                    d["element_definition"] =
+                        json!("genotype of one sample relative to one normalised biallelic allele");
+                    d["canonical_encoding"] = json!(
+                        "allele encoding (as variant-allele), 0x00, sample name, 0x00, genotype text"
+                    );
+                    d["normalization_rules"]["genotype"] = json!(
+                        "each called allele written 0 (reference), 1 (this ALT), o (another ALT of the record) or . (missing); phased genotypes keep order joined by |, unphased are sorted (0<1<o<.) joined by /; haploid is one symbol; a GT written '.' is the missing call '.'; every state including 0/0 is an element"
+                    );
+                    d["namespace_requirements"] =
+                        json!("sample names are comparable only within the same naming of samples");
+                }
                 d
             }
         }
@@ -384,8 +422,8 @@ impl Profile {
             Self::AlignmentPosition { .. } => Err(ProfileError(
                 "the alignment-position profile needs SAM or BAM input".into(),
             )),
-            Self::VariantAllele { .. } => Err(ProfileError(
-                "the variant-allele profile needs VCF or BCF input".into(),
+            Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
+                format!("the {} profile needs VCF or BCF input", self.id()),
             )),
             Self::ReadId {
                 namespace,

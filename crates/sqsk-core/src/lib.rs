@@ -743,8 +743,8 @@ impl SketchSet {
     pub fn build(cfg: &BuildConfig, path: &str) -> Result<Self, Error> {
         // variant-allele: the reference (if any) fixes the profile.
         let mut resolved = cfg.clone();
-        let reference = match (&cfg.profile, &cfg.reference) {
-            (Profile::VariantAllele { reference: want }, Some(rp)) => {
+        let reference = match (cfg.profile.variant_reference(), &cfg.reference) {
+            (Some(want), Some(rp)) => {
                 let ri = sqsk_io::open(rp).map_err(|e| Error::Input(format!("{rp}: {e}")))?;
                 let r = sqsk_variant::Reference::from_fasta(ri.reader)
                     .map_err(|e| Error::Input(format!("{rp}: {e}")))?;
@@ -753,19 +753,18 @@ impl SketchSet {
                         "{rp}: reference content differs from the profile's reference"
                     )));
                 }
-                resolved.profile = Profile::VariantAllele {
-                    reference: Some(r.digest().into()),
-                };
+                resolved.profile = cfg.profile.with_variant_reference(Some(r.digest().into()));
                 Some(r)
             }
-            (Profile::VariantAllele { reference: Some(_) }, None) => {
-                return Err(Error::Config(
-                    "this variant-allele profile needs its reference FASTA".into(),
-                ));
+            (Some(Some(_)), None) => {
+                return Err(Error::Config(format!(
+                    "this {} profile needs its reference FASTA",
+                    cfg.profile.id()
+                )));
             }
-            (_, Some(_)) => {
+            (None, Some(_)) => {
                 return Err(Error::Config(
-                    "--reference applies only to the variant-allele profile".into(),
+                    "--reference applies only to the variant profiles".into(),
                 ));
             }
             _ => None,
@@ -782,7 +781,7 @@ impl SketchSet {
         let media_type = if let Some(kind) = sqsk_variant::sniff(head) {
             if !set.profile.needs_variants() {
                 return Err(in_err(&format!(
-                    "VCF/BCF input needs the variant-allele profile (not {})",
+                    "VCF/BCF input needs a variant profile (not {})",
                     set.profile.id()
                 )));
             }
@@ -796,7 +795,19 @@ impl SketchSet {
                 .map_err(|e| in_err(&e))?
             {
                 a.encode(&mut buf);
-                set.add_element(&buf);
+                if let Profile::VariantGenotype { .. } = set.profile {
+                    let n = buf.len();
+                    for (sample, gt) in reader.genotypes(&a).map_err(|e| in_err(&e))? {
+                        buf.truncate(n);
+                        buf.push(0);
+                        buf.extend_from_slice(sample.as_bytes());
+                        buf.push(0);
+                        buf.extend_from_slice(gt.as_bytes());
+                        set.add_element(&buf);
+                    }
+                } else {
+                    set.add_element(&buf);
+                }
             }
             let st = reader.stats();
             set.stats.records += st.records;
@@ -1732,12 +1743,17 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             namespace: d["parameters"]["namespace"].as_str()?.into(),
             split_mate_suffix: d["parameters"]["split_mate_suffix"].as_bool()?,
         },
-        "variant-allele" => Profile::VariantAllele {
-            reference: match &d["parameters"]["reference_sha256"] {
+        id @ ("variant-allele" | "variant-genotype") => {
+            let reference = match &d["parameters"]["reference_sha256"] {
                 Value::Null => None,
                 v => Some(v.as_str()?.to_string()),
-            },
-        },
+            };
+            if id == "variant-allele" {
+                Profile::VariantAllele { reference }
+            } else {
+                Profile::VariantGenotype { reference }
+            }
+        }
         "alignment-position" => Profile::AlignmentPosition {
             anchor: match d["parameters"]["anchor"].as_str()? {
                 "leftmost" => sqsk_profile::Anchor::Leftmost,

@@ -29,6 +29,7 @@ fn expected(name: &str) -> Vec<Allele> {
                 pos: f[1].parse().unwrap(),
                 reference: f[3].as_bytes().to_vec(),
                 alternate: f[4].as_bytes().to_vec(),
+                alt_index: 0,
             })
         })
         .collect()
@@ -63,16 +64,16 @@ fn read(kind: Kind, reference: Option<&Reference>) -> Vec<Allele> {
     out
 }
 
-fn sorted(mut v: Vec<Allele>) -> Vec<Allele> {
-    v.sort_by(|a, b| {
-        (&a.contig, a.pos, &a.reference, &a.alternate).cmp(&(
-            &b.contig,
-            b.pos,
-            &b.reference,
-            &b.alternate,
-        ))
-    });
-    v
+type Key = (String, u64, Vec<u8>, Vec<u8>);
+
+/// Alleles as sorted (contig, pos, REF, ALT) tuples.
+fn sorted(v: Vec<Allele>) -> Vec<Key> {
+    let mut k: Vec<Key> = v
+        .into_iter()
+        .map(|a| (a.contig, a.pos, a.reference, a.alternate))
+        .collect();
+    k.sort();
+    k
 }
 
 #[test]
@@ -125,7 +126,9 @@ fn trim_only_is_bcftools_split_trimmed_and_left_aligns_to_the_reference_result()
                     || g.reference.len() == 1
                     || g.alternate.len() == 1
             );
-            trimmed += usize::from(g != s);
+            trimmed += usize::from(
+                (g.pos, &g.reference, &g.alternate) != (s.pos, &s.reference, &s.alternate),
+            );
         }
         assert!(trimmed > 5);
         // Left-aligning the trim-only alleles gives the reference result.
@@ -140,6 +143,7 @@ fn trim_only_is_bcftools_split_trimmed_and_left_aligns_to_the_reference_result()
                     pos,
                     reference,
                     alternate,
+                    alt_index: a.alt_index,
                 }
             })
             .collect();
@@ -214,4 +218,79 @@ proptest::proptest! {
             }
         }
     }
+}
+
+/// bcftools GT of a split record in the canonical text (unphased sorted).
+fn canonical_bcftools(gt: &str) -> String {
+    let phased = gt.contains('|');
+    let alleles: Vec<Option<usize>> = gt.split(['/', '|']).map(|a| a.parse().ok()).collect();
+    sqsk_variant::genotype_text(&alleles, phased, 1)
+}
+
+#[test]
+fn genotypes_equal_bcftools_split_with_other_alt_as_reference() {
+    let r = reference();
+    let text = std::fs::read_to_string(format!("{}expected_norm_ref.vcf", dir())).unwrap();
+    let mut want: Vec<String> = Vec::new();
+    for l in text.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = l.split('\t').collect();
+        if f[4] == "*" || f[4] == "." {
+            continue;
+        }
+        for (s, gt) in ["s1", "s2", "s3"].iter().zip(&f[9..]) {
+            want.push(format!(
+                "{}:{}:{}>{}:{s}:{}",
+                f[0],
+                f[1],
+                f[3],
+                f[4],
+                canonical_bcftools(gt)
+            ));
+        }
+    }
+    want.sort();
+    for kind in [Kind::Vcf, Kind::Bcf] {
+        let mut rd = VariantReader::new(kind, Box::new(std::io::Cursor::new(bytes(kind)))).unwrap();
+        let mut got = Vec::new();
+        let mut other = 0;
+        while let Some(a) = rd.next_allele(Some(&r)).unwrap() {
+            for (s, gt) in rd.genotypes(&a).unwrap() {
+                other += usize::from(gt.contains('o'));
+                // bcftools writes another ALT as 0.
+                let as_bcftools = gt.replace('o', "0");
+                let alleles: Vec<Option<usize>> = as_bcftools
+                    .split(['/', '|'])
+                    .map(|x| x.parse().ok())
+                    .collect();
+                let canon = sqsk_variant::genotype_text(&alleles, gt.contains('|'), 1);
+                got.push(format!(
+                    "{}:{}:{}>{}:{s}:{canon}",
+                    a.contig,
+                    a.pos,
+                    String::from_utf8_lossy(&a.reference),
+                    String::from_utf8_lossy(&a.alternate)
+                ));
+            }
+        }
+        got.sort();
+        assert_eq!(got, want, "{kind:?}");
+        assert!(other > 0, "fixture has genotypes with another ALT");
+    }
+}
+
+#[test]
+fn genotype_text_rules() {
+    use sqsk_variant::genotype_text as t;
+    assert_eq!(t(&[Some(2), Some(1)], false, 1), "1/o");
+    assert_eq!(t(&[Some(2), Some(1)], true, 1), "o|1");
+    assert_eq!(t(&[None, Some(0)], false, 2), "0/.");
+    assert_eq!(t(&[Some(1)], false, 1), "1");
+    assert_eq!(
+        t(&[Some(1), Some(0)], false, 1),
+        t(&[Some(0), Some(1)], false, 1)
+    );
+    assert_ne!(
+        t(&[Some(1), Some(0)], true, 1),
+        t(&[Some(0), Some(1)], true, 1)
+    );
 }

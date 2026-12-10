@@ -41,6 +41,8 @@ enum ProfileName {
     AlignmentPosition,
     /// Normalised alleles from VCF/BCF (left-aligned with --reference, else trim-only).
     VariantAllele,
+    /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
+    VariantGenotype,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -438,6 +440,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 },
                 ProfileName::SourmashDna => Profile::SourmashDna { k: kmer },
                 ProfileName::VariantAllele => Profile::VariantAllele { reference: None },
+                ProfileName::VariantGenotype => Profile::VariantGenotype { reference: None },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {
                         AnchorName::FivePrime => sqsk_profile::Anchor::FivePrime,

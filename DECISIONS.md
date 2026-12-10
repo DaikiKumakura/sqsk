@@ -141,5 +141,12 @@ Each ADR records a consequential decision, its rationale and status.
 - VCF and BCF are read with noodles. Every record is split into one biallelic allele per ALT, as `bcftools norm -m-any`.
 - With `--reference FASTA`, REF is checked against the reference (a mismatch or an unknown contig is an error, as `bcftools norm -c e`) and each allele is trimmed and left-aligned (Tan et al. 2015), as `bcftools norm -f`. The profile records the SHA-256 of the reference content (names and upper-case sequences, so wrapping, case, descriptions and compression do not matter) in its hash domain: sketches against different references are not comparable.
 - Without a reference the profile is `trim-only`: common trailing then leading bases are removed while both alleles keep a base, with no left shift. It is a distinct hash domain, so it never mixes with left-aligned sketches. bcftools has no trim-only mode (without `-f` it only splits); the test checks that each trim-only allele is the bcftools split allele with equal prefixes and suffixes removed, and that left-aligning it gives the reference-mode result.
-- Missing, `*`, symbolic (`<...>`) and breakend alleles are skipped and counted as filtered: they have no sequence-level identity in this profile. FILTER is not applied (as bcftools norm). Structural variants, VRS normalisation and the variant-genotype profile are not implemented yet.
+- Missing, `*`, symbolic (`<...>`) and breakend alleles are skipped and counted as filtered: they have no sequence-level identity in this profile. FILTER is not applied (as bcftools norm). Structural variants and VRS normalisation are not implemented yet.
 - Element: contig, 0x00, 1-based position (8-byte little-endian), REF, 0x00, ALT.
+
+## ADR-0024 — variant-genotype profile
+- Status: accepted (owner decisions Q32=B, Q33=B, 2026-12-11).
+- Element: the variant-allele encoding, 0x00, sample name, 0x00, genotype text, for every sample with a GT and every split allele; every state counts, including `0/0` and missing calls.
+- Genotype text relative to the split allele: `0` reference, `1` this ALT, `o` another ALT of the same record, `.` missing. Phased genotypes (every separator `|`) keep their order joined by `|`; unphased ones are sorted (`0` < `1` < `o` < `.`) and joined by `/`; haploid calls are one symbol. A GT written as a bare `.` is the missing call `.` (in VCF and BCF alike).
+- `o` keeps a `1/2` sample distinct from a heterozygous `0/1` one. bcftools `norm -m-any` writes another ALT as 0, so parity is checked after replacing `o` by `0`: then every genotype equals bcftools'.
+- It shares the reference handling (left-aligned with a digest, or trim-only) of variant-allele and has its own hash domain.

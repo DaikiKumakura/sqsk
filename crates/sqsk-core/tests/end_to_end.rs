@@ -991,5 +991,37 @@ fn variant_allele_profile_matches_bcftools() {
     let e = SketchSet::build(&cfg(), &format!("{dir}input.vcf"))
         .unwrap_err()
         .to_string();
-    assert!(e.contains("needs the variant-allele profile"), "{e}");
+    assert!(e.contains("needs a variant profile"), "{e}");
+}
+
+#[test]
+fn variant_genotype_profile_counts_sample_genotypes() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/variant/"
+    );
+    let mut c = cfg();
+    c.profile = Profile::VariantGenotype { reference: None };
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    c.reference = Some(format!("{dir}ref.fa"));
+    let vcf = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
+    let bcf = SketchSet::build(&c, &format!("{dir}input.bcf")).unwrap();
+    assert_eq!(vcf.sketches(), bcf.sketches());
+    // One element per sample and split allele (3 samples, all with GT).
+    let alleles = std::fs::read_to_string(format!("{dir}expected_norm_ref.vcf"))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            f[4] != "*" && f[4] != "."
+        })
+        .count() as u64;
+    assert_eq!(vcf.stats().elements, 3 * alleles);
+    let back = SketchSet::from_bytes(&vcf.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), vcf.profile());
+    // Not comparable with the allele profile.
+    c.profile = Profile::VariantAllele { reference: None };
+    let al = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
+    assert!(al.compare(&vcf).is_err());
 }

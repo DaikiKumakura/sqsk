@@ -141,6 +141,8 @@ pub struct Allele {
     pub reference: Vec<u8>,
     /// Alternate allele (upper case).
     pub alternate: Vec<u8>,
+    /// 1-based index of this ALT in its record (genotype allele number).
+    pub alt_index: usize,
 }
 
 impl Allele {
@@ -241,6 +243,37 @@ pub struct VariantStats {
     pub skipped: u64,
 }
 
+/// Genotype of one sample relative to one split allele (ADR-0024): each
+/// called allele is written `0` (reference), `1` (this ALT), `o` (another
+/// ALT of the record) or `.` (missing). Phased genotypes keep their order
+/// and use `|`; unphased ones are sorted (`0` < `1` < `o` < `.`) and use
+/// `/`. A haploid call is a single symbol.
+pub fn genotype_text(alleles: &[Option<usize>], phased: bool, alt_index: usize) -> String {
+    let mut sym: Vec<u8> = alleles
+        .iter()
+        .map(|a| match a {
+            None => b'.',
+            Some(0) => b'0',
+            Some(i) if *i == alt_index => b'1',
+            Some(_) => b'o',
+        })
+        .collect();
+    let rank = |c: &u8| match c {
+        b'0' => 0,
+        b'1' => 1,
+        b'o' => 2,
+        _ => 3,
+    };
+    if !phased {
+        sym.sort_by_key(rank);
+    }
+    let sep = if phased { "|" } else { "/" };
+    sym.iter()
+        .map(|&c| (c as char).to_string())
+        .collect::<Vec<_>>()
+        .join(sep)
+}
+
 /// Streaming reader of normalised alleles from VCF or BCF.
 pub struct VariantReader {
     inner: Inner,
@@ -272,6 +305,55 @@ impl VariantReader {
             pending: Vec::new(),
             stats: VariantStats::default(),
         })
+    }
+
+    /// Sample genotypes of the record of the allele last returned by
+    /// [`Self::next_allele`], as `(sample name, genotype text)`; a GT
+    /// written `.` is the missing call `.`; records without GT give none. Allele numbers outside the record
+    /// are an error.
+    pub fn genotypes(&self, allele: &Allele) -> Result<Vec<(String, String)>, VariantError> {
+        let names = self.header.sample_names();
+        let n_alt = self.buf.alternate_bases().as_ref().len();
+        let mut out = Vec::new();
+        for (name, sample) in names.iter().zip(self.buf.samples().values()) {
+            let has_gt = self.buf.samples().keys().as_ref().iter().any(|k| k == "GT");
+            let v = match sample.get("GT") {
+                None | Some(None) if !has_gt => continue, // no GT field
+                None | Some(None) => {
+                    // A GT written as a bare `.`: a missing (haploid) call.
+                    out.push((name.clone(), ".".to_string()));
+                    continue;
+                }
+                Some(Some(v)) => v,
+            };
+            let vcf::variant::record_buf::samples::sample::Value::Genotype(g) = v else {
+                return Err(VariantError(format!(
+                    "record {}: GT of {name} is not a genotype",
+                    self.stats.records
+                )));
+            };
+            let gt = g.as_ref();
+            if gt.is_empty() {
+                continue;
+            }
+            let alleles: Vec<Option<usize>> = gt.iter().map(|a| a.position()).collect();
+            if let Some(bad) = alleles.iter().flatten().find(|&&i| i > n_alt) {
+                return Err(VariantError(format!(
+                    "record {}: GT of {name} refers to allele {bad} of {n_alt}",
+                    self.stats.records
+                )));
+            }
+            let phased = gt.len() > 1
+                && gt[1..].iter().all(|a| {
+                    a.phasing()
+                        == vcf::variant::record::samples::series::value::genotype::Phasing::Phased
+                });
+            out.push((
+                name.clone(),
+                genotype_text(&alleles, phased, allele.alt_index),
+            ));
+        }
+        Ok(out)
     }
 
     /// Counts so far.
@@ -314,7 +396,8 @@ impl VariantReader {
                 None => None,
             };
             let mut out = Vec::new();
-            for alt in self.buf.alternate_bases().as_ref() {
+            for (i, alt) in self.buf.alternate_bases().as_ref().iter().enumerate() {
+                let alt_index = i + 1;
                 let Some(alt) = alt.as_deref() else {
                     self.stats.skipped += 1;
                     continue;
@@ -339,6 +422,7 @@ impl VariantReader {
                     pos: p,
                     reference: r,
                     alternate: a,
+                    alt_index,
                 });
             }
             if self.buf.alternate_bases().as_ref().is_empty() {
