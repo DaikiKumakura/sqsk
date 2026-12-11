@@ -850,6 +850,13 @@ fn bam_and_samtools_fastq_give_identical_sketches() {
         let sam = SketchSet::build(&c, &format!("{dir}input.sam")).unwrap();
         let fq = SketchSet::build(&c, &format!("{dir}expected.fastq")).unwrap();
         assert_eq!(bam.sketches(), fq.sketches(), "{profile:?}");
+        let mut cr = c.clone();
+        cr.reference = Some(format!("{dir}ref.fa"));
+        let cram = SketchSet::build(&cr, &format!("{dir}input.cram")).unwrap();
+        assert_eq!(cram.sketches(), fq.sketches(), "{profile:?}");
+        assert_eq!(cram.sources()[0].media_type, "application/x-cram");
+        // --reference is refused for inputs that do not use it.
+        assert!(SketchSet::build(&cr, &format!("{dir}input.bam")).is_err());
         assert_eq!(sam.sketches(), fq.sketches(), "{profile:?}");
         assert_eq!(bam.stats(), fq.stats());
         assert_eq!(bam.sources()[0].media_type, "application/x-bam");

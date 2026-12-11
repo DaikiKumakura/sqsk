@@ -104,7 +104,7 @@ enum Command {
         /// Feature type for annotation-feature (GFF3/GTF column 3).
         #[arg(long, default_value = "gene")]
         feature_type: String,
-        /// Reference FASTA for variant-allele: REF is checked and alleles are left-aligned.
+        /// Reference FASTA: CRAM decoding, or for variant profiles REF check and left alignment.
         #[arg(long)]
         reference: Option<String>,
         /// SAM/BAM: drop duplicate records (FLAG 0x400).

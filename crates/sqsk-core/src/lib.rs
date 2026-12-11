@@ -702,8 +702,8 @@ pub struct BuildConfig {
     pub record_file_name: bool,
     /// SAM/BAM record filter (default keeps every primary record).
     pub alignment_filter: sqsk_alignment::Filter,
-    /// Reference FASTA for variant-allele left alignment (trim-only if
-    /// absent).
+    /// Reference FASTA: CRAM decoding, or variant left alignment (trim-only
+    /// when absent).
     pub reference: Option<String>,
 }
 
@@ -794,14 +794,14 @@ impl SketchSet {
                     cfg.profile.id()
                 )));
             }
-            (None, Some(_)) => {
-                return Err(Error::Config(
-                    "--reference applies only to the variant profiles".into(),
-                ));
-            }
             _ => None,
         };
         let cfg = &resolved;
+        // A reference outside the variant profiles is for CRAM decoding.
+        let cram_reference = cfg
+            .reference
+            .as_ref()
+            .filter(|_| cfg.profile.variant_reference().is_none());
         let mut input = sqsk_io::open(path).map_err(|e| Error::Input(format!("{path}: {e}")))?;
         let mut set = Self::new(cfg)?;
         let compression = input.compression;
@@ -810,6 +810,12 @@ impl SketchSet {
         let mut buf = Vec::new();
         let in_err = |e: &dyn std::fmt::Display| Error::Input(format!("{path}: {e}"));
         let head = input.reader.fill_buf().map_err(|e| in_err(&e))?;
+        let alignment_kind = sqsk_alignment::sniff(head);
+        if cram_reference.is_some() && alignment_kind != Some(sqsk_alignment::Kind::Cram) {
+            return Err(in_err(
+                &"--reference applies only to CRAM input and the variant profiles",
+            ));
+        }
         let media_type = if set.profile.needs_intervals() {
             if !cfg.alignment_filter.is_default() {
                 return Err(in_err(&"record filters apply only to SAM or BAM input"));
@@ -902,9 +908,21 @@ impl SketchSet {
             )));
         } else if let Some(kind) = sqsk_alignment::sniff(head) {
             // SAM/BAM: reads in their original orientation (sqsk-alignment).
-            let mut reader = sqsk_alignment::AlignmentReader::new(kind, input.reader)
-                .map_err(|e| in_err(&e))?
-                .with_filter(cfg.alignment_filter.clone());
+            let repo = match (kind, cram_reference) {
+                (sqsk_alignment::Kind::Cram, Some(rp)) => {
+                    let ri = sqsk_io::open(rp).map_err(|e| Error::Input(format!("{rp}: {e}")))?;
+                    Some(
+                        sqsk_alignment::load_reference(ri.reader)
+                            .map_err(|e| Error::Input(format!("{rp}: {e}")))?,
+                    )
+                }
+                (sqsk_alignment::Kind::Cram, None) => None,
+                _ => None,
+            };
+            let mut reader =
+                sqsk_alignment::AlignmentReader::with_reference(kind, input.reader, repo)
+                    .map_err(|e| in_err(&e))?
+                    .with_filter(cfg.alignment_filter.clone());
             if let Profile::AlignmentPosition { anchor } = set.profile {
                 while let Some(kept) = reader
                     .next_position(anchor, &mut buf)

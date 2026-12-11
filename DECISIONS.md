@@ -165,3 +165,10 @@ Each ADR records a consequential decision, its rationale and status.
 - Identifier: GFF3 `ID` attribute; GTF `<type>_id` (`gene_id`, `transcript_id`, `exon_id`). Values are verbatim (GFF3 percent-escapes are not decoded). Rows sharing one ID (multi-row CDS) are one element. Rows of the type without an identifier are skipped and counted as filtered; rows of other types are ignored. BED input is an error.
 - Identity by coordinates is the `interval` profile's job (ADR-0025). Identifiers are comparable only under the same annotation naming; no cross-release mapping is attempted.
 - Parity: identifier sets equal those listed by gffutils 0.13 (`create_db` without inference, `features_of_type`).
+
+## ADR-0027 — CRAM input
+- Status: accepted (owner decision Q36=A, 2026-12-11).
+- CRAM 3.x is read with noodles-cram (sharing noodles-sam with SAM/BAM) and goes through the same record path, so every alignment profile and record filter applies and the reads equal those of the BAM.
+- `--reference` supplies the FASTA for CRAM decoding (it already serves the variant profiles; for other profiles it is refused unless the input is CRAM). It is not part of the profile: correctly decoded reads do not depend on it. Every header sequence must be present with its header length, and noodles checks each slice's reference MD5, so a wrong reference is an error. CRAM with embedded references needs no FASTA.
+- noodles-cram 0.104 panics instead of failing when a slice needs reference bases that are missing; decoding is wrapped so this becomes an input error ("use --reference"). The library's panic message still appears on stderr.
+- Parity: reads from reference-based and embedded-reference CRAM (written by samtools 1.25 from the alignment fixture BAM) equal `samtools fastq --reference` output, which equals the BAM's.

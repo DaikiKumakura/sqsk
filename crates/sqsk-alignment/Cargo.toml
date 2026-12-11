@@ -13,6 +13,8 @@ sqsk-fastx = { path = "../sqsk-fastx" }
 sqsk-profile = { path = "../sqsk-profile" }
 noodles-sam = "0.95"
 noodles-bam = "0.100"
+noodles-cram = "0.104"
+noodles-fasta = "0.70"
 
 
 [dev-dependencies]

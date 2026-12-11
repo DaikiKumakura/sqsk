@@ -224,3 +224,88 @@ fn filtered_positions_equal_bedtools() {
         .collect();
     assert_eq!(got, want);
 }
+
+fn read_cram(name: &str, reference: bool) -> Result<Vec<Record>, String> {
+    let bytes = std::fs::read(format!("{}{name}", dir())).unwrap();
+    assert_eq!(sniff(&bytes), Some(Kind::Cram));
+    let repo = reference.then(|| {
+        let f = std::fs::File::open(format!("{}ref.fa", dir())).unwrap();
+        sqsk_alignment::load_reference(BufReader::new(f)).unwrap()
+    });
+    let mut r =
+        AlignmentReader::with_reference(Kind::Cram, Box::new(std::io::Cursor::new(bytes)), repo)
+            .map_err(|e| e.0)?;
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while r.next_record(&mut rec).map_err(|e| e.0)? {
+        out.push(rec.clone());
+    }
+    assert!(r.stats().secondary > 0 && r.stats().supplementary > 0);
+    Ok(out)
+}
+
+#[test]
+fn cram_reads_equal_samtools_fastq() {
+    let want = expected();
+    let f = std::fs::File::open(format!("{}expected_cram.fastq", dir())).unwrap();
+    let mut r = sqsk_fastx::Reader::new(BufReader::new(f));
+    let mut from_cram = Vec::new();
+    let mut rec = Record::default();
+    while r.next_record(&mut rec).unwrap() {
+        from_cram.push(rec.clone());
+    }
+    // samtools reads the same reads from CRAM as from BAM.
+    assert_eq!(from_cram, want);
+    assert_eq!(read_cram("input.cram", true).unwrap(), want);
+    // Embedded reference: no external FASTA needed.
+    assert_eq!(read_cram("input_embed.cram", false).unwrap(), want);
+    // Without the reference it needs, decoding fails instead of guessing.
+    assert!(
+        read_cram("input.cram", false)
+            .unwrap_err()
+            .contains("--reference")
+    );
+    // A reference that does not cover the header is refused up front.
+    let bytes = std::fs::read(format!("{}input.cram", dir())).unwrap();
+    let short = sqsk_alignment::load_reference(&b">chr1\nACGT\n"[..]).unwrap();
+    let e = AlignmentReader::with_reference(
+        Kind::Cram,
+        Box::new(std::io::Cursor::new(bytes)),
+        Some(short),
+    );
+    assert!(e.is_err());
+}
+
+#[test]
+fn cram_with_wrong_reference_is_an_error() {
+    let fa = std::fs::read_to_string(format!("{}ref.fa", dir())).unwrap();
+    // Same names and lengths, other bases: the slice MD5 no longer matches.
+    let wrong: Vec<u8> = fa
+        .lines()
+        .flat_map(|l| {
+            let l = if l.starts_with('>') {
+                l.to_string()
+            } else {
+                l.replace('A', "C")
+            };
+            (l + "\n").into_bytes()
+        })
+        .collect();
+    let repo = sqsk_alignment::load_reference(&wrong[..]).unwrap();
+    let bytes = std::fs::read(format!("{}input.cram", dir())).unwrap();
+    let mut r = AlignmentReader::with_reference(
+        Kind::Cram,
+        Box::new(std::io::Cursor::new(bytes)),
+        Some(repo),
+    )
+    .unwrap();
+    let mut rec = Record::default();
+    let e = loop {
+        match r.next_record(&mut rec) {
+            Ok(true) => {}
+            Ok(false) => panic!("decoded with a wrong reference"),
+            Err(e) => break e,
+        }
+    };
+    assert!(e.0.contains("checksum"), "{e}");
+}

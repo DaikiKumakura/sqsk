@@ -198,7 +198,12 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
-- {id: SQSK-BIO-003, description: "Remaining formats (CRAM, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
+- id: SQSK-BIO-012
+  description: CRAM input (external or embedded reference; reference checked)
+  implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-alignment/tests/alignment.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["cram_reads_equal_samtools_fastq: reads from reference-based and embedded-reference CRAM equal samtools 1.25 fastq (ADR-0027)", "cram_with_wrong_reference_is_an_error (slice MD5)", "bam_and_samtools_fastq_give_identical_sketches (CRAM sketches equal FASTQ sketches)"]}
+- {id: SQSK-BIO-003, description: "Remaining formats (AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 
 - id: SQSK-CLI-001

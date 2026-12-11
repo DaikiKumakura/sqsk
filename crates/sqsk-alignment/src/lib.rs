@@ -11,17 +11,24 @@
 //! - a primary record without SEQ (`*`) is an error rather than an empty
 //!   biological sequence.
 //!
+//! CRAM is decoded against a reference FASTA ([`load_reference`]) unless its
+//! slices embed their reference or need none; the reference MD5 recorded in
+//! each slice is checked, so a wrong reference is an error, not wrong reads.
+//!
 //! BAM cannot store lower-case bases, so BAM input is upper case; SAM input
 //! keeps the case it has (profiles normalise case).
 
 #![forbid(unsafe_code)]
 
 use noodles_bam as bam;
+use noodles_cram as cram;
+use noodles_fasta as fasta;
 use noodles_sam as sam;
 use sam::alignment::RecordBuf;
 use sam::alignment::record::cigar::op::Kind as OpKind;
 use sqsk_fastx::Record;
 use sqsk_profile::Anchor;
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, BufRead};
 
@@ -32,6 +39,8 @@ pub enum Kind {
     Sam,
     /// BAM (after BGZF decompression).
     Bam,
+    /// CRAM 3.x.
+    Cram,
 }
 
 impl Kind {
@@ -40,6 +49,7 @@ impl Kind {
         match self {
             Self::Sam => "text/x-sam",
             Self::Bam => "application/x-bam",
+            Self::Cram => "application/x-cram",
         }
     }
 }
@@ -48,6 +58,9 @@ impl Kind {
 pub fn sniff(head: &[u8]) -> Option<Kind> {
     if head.starts_with(b"BAM\x01") {
         return Some(Kind::Bam);
+    }
+    if head.starts_with(b"CRAM") {
+        return Some(Kind::Cram);
     }
     let sam_header = [b"@HD\t", b"@SQ\t", b"@RG\t", b"@PG\t", b"@CO\t"];
     sam_header
@@ -114,6 +127,50 @@ impl Filter {
 enum Inner {
     Sam(sam::io::Reader<Box<dyn BufRead>>),
     Bam(bam::io::Reader<Box<dyn BufRead>>),
+    Cram {
+        reader: Box<cram::io::Reader<Box<dyn BufRead>>>,
+        reference: fasta::Repository,
+        container: Box<cram::io::reader::Container>,
+        queue: VecDeque<RecordBuf>,
+    },
+}
+
+/// Reference sequences for CRAM decoding, read from FASTA content.
+pub fn load_reference(reader: impl BufRead) -> Result<fasta::Repository, AlignmentError> {
+    let records = fasta::io::Reader::new(reader)
+        .records()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(fasta::Repository::new(records))
+}
+
+fn read_cram_container(
+    reader: &mut cram::io::Reader<Box<dyn BufRead>>,
+    reference: &fasta::Repository,
+    header: &sam::Header,
+    container: &mut cram::io::reader::Container,
+    queue: &mut VecDeque<RecordBuf>,
+) -> io::Result<bool> {
+    while reader.read_container(container)? > 0 {
+        let compression_header = container.compression_header()?;
+        for slice in container.slices() {
+            let slice = slice?;
+            let (core, external) = slice.decode_blocks()?;
+            let records = slice.records(
+                reference.clone(),
+                header,
+                &compression_header,
+                &core,
+                &external,
+            )?;
+            for record in &records {
+                queue.push_back(RecordBuf::try_from_alignment_record(header, &record)?);
+            }
+        }
+        if !queue.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Streaming reader of reads from SAM or BAM.
@@ -153,7 +210,49 @@ fn complement(b: u8) -> u8 {
 impl AlignmentReader {
     /// Open decompressed SAM or BAM content and read its header.
     pub fn new(kind: Kind, reader: Box<dyn BufRead>) -> Result<Self, AlignmentError> {
+        Self::with_reference(kind, reader, None)
+    }
+
+    /// As [`AlignmentReader::new`], with reference sequences for CRAM
+    /// (ignored for SAM and BAM).
+    pub fn with_reference(
+        kind: Kind,
+        reader: Box<dyn BufRead>,
+        reference: Option<fasta::Repository>,
+    ) -> Result<Self, AlignmentError> {
         let (inner, header) = match kind {
+            Kind::Cram => {
+                let mut r = cram::io::Reader::new(reader);
+                let h = r.read_header()?;
+                if let Some(repo) = &reference {
+                    for (name, sq) in h.reference_sequences() {
+                        let len = usize::from(sq.length());
+                        match repo.get(name).transpose()? {
+                            Some(seq) if seq.len() == len => {}
+                            Some(seq) => {
+                                return Err(AlignmentError(format!(
+                                    "reference {name}: {} bases, the CRAM header says {len}",
+                                    seq.len()
+                                )));
+                            }
+                            None => {
+                                return Err(AlignmentError(format!(
+                                    "reference sequence {name} is missing from the reference FASTA"
+                                )));
+                            }
+                        }
+                    }
+                }
+                (
+                    Inner::Cram {
+                        reader: Box::new(r),
+                        reference: reference.unwrap_or_default(),
+                        container: Box::default(),
+                        queue: VecDeque::new(),
+                    },
+                    h,
+                )
+            }
             Kind::Sam => {
                 let mut r = sam::io::Reader::new(reader);
                 let h = r.read_header()?;
@@ -215,6 +314,32 @@ impl AlignmentReader {
         let n = match &mut self.inner {
             Inner::Sam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
             Inner::Bam(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+            Inner::Cram {
+                reader,
+                reference,
+                container,
+                queue,
+            } => {
+                // noodles-cram panics (instead of failing) when a slice
+                // needs reference bases it cannot find; report an error.
+                let header = &self.header;
+                let filled = queue.is_empty().then(|| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        read_cram_container(reader, reference, header, container, queue)
+                    }))
+                    .unwrap_or_else(|_| {
+                        Err(io::Error::other(
+                            "CRAM decoding needs reference bases that were not supplied (use --reference)",
+                        ))
+                    })
+                });
+                if filled.transpose()? == Some(false) {
+                    0
+                } else {
+                    self.buf = queue.pop_front().expect("filled");
+                    1
+                }
+            }
         };
         if n > 0 {
             self.stats.records += 1;
