@@ -12,6 +12,7 @@ bcftools norm --no-version -m-any -f "$out/ref.fa" -c e "$out/input.vcf" > "$out
 # Without reference: split only (as bcftools does without -f).
 bcftools norm --no-version -m-any "$out/input.vcf" > "$out/expected_norm_noref.vcf"
 rm -f "$out/ref.fa.fai"
+bash "$here/gen_sv_vectors.sh" "$out"
 printf '{"reference":"bcftools %s","generator":"scripts/reference/gen_variant_vectors.sh","commands":["bcftools norm -m-any -f ref.fa -c e input.vcf","bcftools norm -m-any input.vcf"]}\n' \
   "$(bcftools --version | sed -n 1p | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
