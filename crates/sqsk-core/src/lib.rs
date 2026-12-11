@@ -878,6 +878,16 @@ impl SketchSet {
             }
             let mut reader =
                 sqsk_variant::VariantReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
+            if let Profile::VariantVrs { .. } = set.profile {
+                let r = reference.as_ref().ok_or_else(|| {
+                    Error::Config("the variant-vrs profile needs --reference".into())
+                })?;
+                while let Some(ids) = reader.next_vrs_record(r).map_err(|e| in_err(&e))? {
+                    for id in ids {
+                        set.add_element(id.as_bytes());
+                    }
+                }
+            }
             while matches!(set.profile, Profile::VariantSv) {
                 let Some(elements) = reader.next_sv_record().map_err(|e| in_err(&e))? else {
                     break;
@@ -886,7 +896,7 @@ impl SketchSet {
                     set.add_element(&e);
                 }
             }
-            while !matches!(set.profile, Profile::VariantSv)
+            while !matches!(set.profile, Profile::VariantSv | Profile::VariantVrs { .. })
                 && let Some(a) = reader
                     .next_allele(reference.as_ref())
                     .map_err(|e| in_err(&e))?
@@ -1884,12 +1894,14 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             namespace: d["parameters"]["namespace"].as_str()?.into(),
             split_mate_suffix: d["parameters"]["split_mate_suffix"].as_bool()?,
         },
-        id @ ("variant-allele" | "variant-genotype") => {
+        id @ ("variant-allele" | "variant-genotype" | "variant-vrs") => {
             let reference = match &d["parameters"]["reference_sha256"] {
                 Value::Null => None,
                 v => Some(v.as_str()?.to_string()),
             };
-            if id == "variant-allele" {
+            if id == "variant-vrs" {
+                Profile::VariantVrs { reference }
+            } else if id == "variant-allele" {
                 Profile::VariantAllele { reference }
             } else {
                 Profile::VariantGenotype { reference }

@@ -294,3 +294,37 @@ fn genotype_text_rules() {
         t(&[Some(0), Some(1)], true, 1)
     );
 }
+
+#[test]
+fn vrs_identifiers_equal_vrs_python() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/variant/"
+    );
+    let f = std::fs::File::open(format!("{dir}ref.fa")).unwrap();
+    let r = sqsk_variant::Reference::from_fasta(Box::new(std::io::BufReader::new(f))).unwrap();
+    let tsv = std::fs::read_to_string(format!("{dir}expected_vrs.tsv")).unwrap();
+    let mut n = 0;
+    let mut rle = 0;
+    for line in tsv.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        let seq = r.sequence(f[0]).unwrap();
+        let pos: u64 = f[1].parse().unwrap();
+        let acc = sqsk_variant::vrs::refget_accession(seq);
+        let (s, e) = (pos - 1, pos - 1 + f[2].len() as u64);
+        let id = sqsk_variant::vrs::allele_id(seq, &acc, s, e, f[3].as_bytes());
+        assert_eq!(id, f[4], "{line}");
+        if matches!(
+            sqsk_variant::vrs::normalize(seq, s, e, f[3].as_bytes()).1,
+            sqsk_variant::vrs::State::ReferenceLength(..)
+        ) {
+            rle += 1;
+        }
+        n += 1;
+    }
+    assert!(n > 100);
+    assert!(
+        rle > 0,
+        "fixture must exercise reference length expressions"
+    );
+}

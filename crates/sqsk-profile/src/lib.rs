@@ -94,6 +94,12 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// GA4GH VRS 2.0 allele identifiers of normalised alleles (ADR-0031);
+    /// always against a reference.
+    VariantVrs {
+        /// SHA-256 of the reference content (set when built).
+        reference: Option<String>,
+    },
     /// Precise structural variants from VCF/BCF: symbolic alleles with
     /// their extent and breakend junctions (ADR-0030).
     VariantSv,
@@ -187,6 +193,7 @@ impl Profile {
             Self::Fragment => "fragment",
             Self::AlignmentRecord => "alignment-record",
             Self::VariantSv => "variant-sv",
+            Self::VariantVrs { .. } => "variant-vrs",
             Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
@@ -199,9 +206,9 @@ impl Profile {
     /// Reference digest field of the variant profiles (`None` otherwise).
     pub fn variant_reference(&self) -> Option<&Option<String>> {
         match self {
-            Self::VariantAllele { reference } | Self::VariantGenotype { reference } => {
-                Some(reference)
-            }
+            Self::VariantAllele { reference }
+            | Self::VariantGenotype { reference }
+            | Self::VariantVrs { reference } => Some(reference),
             _ => None,
         }
     }
@@ -210,6 +217,7 @@ impl Profile {
     pub fn with_variant_reference(&self, digest: Option<String>) -> Self {
         match self {
             Self::VariantGenotype { .. } => Self::VariantGenotype { reference: digest },
+            Self::VariantVrs { .. } => Self::VariantVrs { reference: digest },
             _ => Self::VariantAllele { reference: digest },
         }
     }
@@ -268,6 +276,10 @@ impl Profile {
             Self::Fragment => "sqsk/fragment/v1/ends=unclipped-five-prime".into(),
             Self::AlignmentRecord => "sqsk/alignment-record/v1".into(),
             Self::VariantSv => "sqsk/variant-sv/v1".into(),
+            Self::VariantVrs { reference } => format!(
+                "sqsk/variant-vrs/v1/vrs=2.0/reference-sha256={}",
+                reference.as_deref().unwrap_or("unset")
+            ),
             Self::AnnotationFeature { feature_type } => {
                 format!("sqsk/annotation-feature/v1/type={feature_type}")
             }
@@ -409,6 +421,25 @@ impl Profile {
                 }
                 d
             }
+            Self::VariantVrs { reference } => {
+                let mut d = common(
+                    "GA4GH VRS 2.0 Allele identifier of each sequence ALT",
+                    "ASCII bytes of the computed identifier ga4gh:VA.<sha512t24u> (VRS 2.0 digest serialisation)",
+                    json!({"normalization": "VRS fully-justified (VOCA) with reference length expressions, as vrs-python 2.3.3", "sequence_reference": "refget accession SQ.<sha512t24u> of each reference contig"}),
+                    "missing, '*', symbolic and breakend alleles are skipped and counted as filtered; REF must match the reference",
+                    "forward strand of the reference",
+                );
+                d["input_format_constraints"] = json!(["VCF", "BCF"]);
+                d["reference_requirements"] = json!(format!(
+                    "reference with content SHA-256 {} (identifiers carry the refget accession of each contig)",
+                    reference.as_deref().unwrap_or("unset")
+                ));
+                d["parameters"] = json!({"reference_sha256": reference, "vrs_version": "2.0"});
+                d["compatibility_rules"] = json!(
+                    "elements are VRS 2.0 computed identifiers, equal to vrs-python ga4gh_identify for the same allele and sequence"
+                );
+                d
+            }
             Self::VariantSv => {
                 let mut d = common(
                     "precise structural variant: symbolic allele with extent, or breakend junction",
@@ -545,6 +576,9 @@ impl Profile {
             )),
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
+            )),
+            Self::VariantVrs { .. } => Err(ProfileError(
+                "the variant-vrs profile needs VCF or BCF input".into(),
             )),
             Self::VariantSv => Err(ProfileError(
                 "the variant-sv profile needs VCF or BCF input".into(),

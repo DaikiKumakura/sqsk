@@ -193,3 +193,11 @@ Each ADR records a consequential decision, its rationale and status.
 - Never collapsed (MEMO 8.5): records with IMPRECISE, CIPOS or CIEND, symbolic alleles without a known extent, single breakends and breakends with inserted bases are skipped and counted as filtered. Sequence alleles belong to variant-allele and are ignored.
 - noodles-vcf enforces the VCF 4.3 definitions of reserved INFO keys: a header declaring `SVLEN` with `Number=A` makes every record unreadable. Errors now report this cause; such files need their header corrected.
 - Parity: VCF and BCF agree, and the distinct count equals the identities derived from bcftools 1.25 `query` output by `scripts/reference/sv_elements.py`.
+
+## ADR-0031 — variant-vrs profile
+- Status: accepted as the agent's default under the owner's instruction to finish the remaining work (2026-12-11); open for owner review.
+- Element: the GA4GH VRS 2.0 computed identifier `ga4gh:VA.<sha512t24u>` of each sequence ALT, written as ASCII. The allele is located on the contig's refget accession (`SQ.` + sha512t24u of the upper-case sequence) with 0-based interbase coordinates, and normalised by VRS fully-justified normalisation (VOCA): trim, expand over the region of ambiguity, then reference length expressions for reference-derived deletions and insertions, exactly as vrs-python 2.3.3 `normalize`.
+- Digest serialisation: canonical JSON of the inherent fields (sorted keys, no whitespace), with the SequenceLocation replaced by its digest inside the Allele; a ReferenceLengthExpression's optional `sequence` is not part of the digest.
+- A reference is required (`--reference`); its content digest is a profile parameter, as for variant-allele. VRS and VCF-style left normalisation are different profiles (MEMO 8.5) and are never compared.
+- Parity: every allele of the variant fixture gives the identifier vrs-python 2.3.3 computes with an in-memory sequence proxy (`scripts/reference/vrs_ids.py`, run in the variant fixture job).
+- Not claimed: VRS objects other than Allele, VRS 1.3 identifiers, refget sequence collections, or GA4GH compliance beyond these tested identifiers (MEMO 24.8).

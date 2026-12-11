@@ -1,7 +1,7 @@
 """VRS 2.0 allele identifiers from vrs-python (reference for ADR-0031).
 
 Usage: vrs_ids.py ref.fa input.vcf > expected_vrs.tsv
-For every sequence ALT (as split by bcftools norm -m-any input), writes
+For every sequence ALT of every record of input.vcf, writes
 CHROM, POS, REF, ALT and the ga4gh:VA identifier of the fully-justified
 normalised allele, computed by vrs-python with an in-memory sequence proxy.
 """

@@ -15,6 +15,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod vrs;
+
 use noodles_bcf as bcf;
 use noodles_vcf as vcf;
 use sqsk_hash::Sha256Stream;
@@ -290,6 +292,8 @@ pub struct VariantReader {
     buf: RecordBuf,
     pending: Vec<Allele>,
     stats: VariantStats,
+    /// refget accessions of reference contigs, computed once.
+    refget: HashMap<String, String>,
 }
 
 impl VariantReader {
@@ -312,6 +316,7 @@ impl VariantReader {
             header,
             buf: RecordBuf::default(),
             pending: Vec::new(),
+            refget: HashMap::new(),
             stats: VariantStats::default(),
         })
     }
@@ -440,6 +445,72 @@ impl VariantReader {
             out.reverse();
             self.pending = out;
         }
+    }
+
+    /// VRS 2.0 allele identifiers (`ga4gh:VA.`) of the sequence ALTs of
+    /// the next record (ADR-0031), or `None` at the end. REF must match the
+    /// reference; ALTs skipped by [`VariantReader::next_allele`] are skipped
+    /// here too and counted in `stats.skipped`.
+    pub fn next_vrs_record(
+        &mut self,
+        reference: &Reference,
+    ) -> Result<Option<Vec<String>>, VariantError> {
+        let n = match &mut self.inner {
+            Inner::Vcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+            Inner::Bcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+        };
+        if n == 0 {
+            return Ok(None);
+        }
+        self.stats.records += 1;
+        let rec = self.stats.records;
+        let bad = |m: String| VariantError(format!("record {rec}: {m}"));
+        let contig = self.buf.reference_sequence_name().to_string();
+        let pos = self
+            .buf
+            .variant_start()
+            .map(|p| usize::from(p) as u64)
+            .ok_or_else(|| bad("no position".into()))?;
+        let refb = self.buf.reference_bases().to_ascii_uppercase();
+        if !is_sequence(&refb) {
+            return Err(bad(format!("REF {refb:?} is not a nucleotide sequence")));
+        }
+        let seq = reference.contig(&contig).map_err(|e| bad(e.0))?;
+        let (start, end) = (pos - 1, pos - 1 + refb.len() as u64);
+        if seq.get(start as usize..end as usize) != Some(refb.as_bytes()) {
+            return Err(bad(format!(
+                "REF {refb} does not match the reference at {contig}:{pos}"
+            )));
+        }
+        let accession = self
+            .refget
+            .entry(contig.clone())
+            .or_insert_with(|| vrs::refget_accession(seq))
+            .clone();
+        let mut out = Vec::new();
+        for alt in self.buf.alternate_bases().as_ref() {
+            let Some(alt) = alt.as_deref() else {
+                self.stats.skipped += 1;
+                continue;
+            };
+            if alt == "*"
+                || alt == "."
+                || alt.starts_with('<')
+                || alt.contains(['[', ']'])
+                || alt.starts_with('.')
+                || alt.ends_with('.')
+            {
+                self.stats.skipped += 1;
+                continue;
+            }
+            if !is_sequence(alt) {
+                return Err(bad(format!("ALT {alt:?} is not a nucleotide sequence")));
+            }
+            let alt = alt.to_ascii_uppercase();
+            out.push(vrs::allele_id(seq, &accession, start, end, alt.as_bytes()));
+        }
+        self.stats.alleles += out.len() as u64;
+        Ok(Some(out))
     }
 
     /// Structural-variant elements of the next record (ADR-0030), or `None`

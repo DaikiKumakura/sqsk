@@ -13,6 +13,7 @@ sqsk-fastx = { path = "../sqsk-fastx" }
 sqsk-hash = { path = "../sqsk-hash" }
 noodles-bcf = "0.96.0"
 noodles-vcf = "0.98.0"
+sha2 = "0.10"
 
 [dev-dependencies]
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

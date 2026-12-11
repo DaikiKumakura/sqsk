@@ -1293,3 +1293,42 @@ fn variant_sv_profile_matches_bcftools_query() {
     );
     assert!(SketchSet::build(&c, &p).is_err());
 }
+
+#[test]
+fn variant_vrs_profile_matches_vrs_python() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/variant/"
+    );
+    let want = std::fs::read_to_string(format!("{dir}expected_vrs.tsv"))
+        .unwrap()
+        .lines()
+        .map(|l| l.rsplit('\t').next().unwrap().to_string())
+        .collect::<HashSet<_>>()
+        .len() as f64;
+    let mut c = cfg();
+    c.profile = Profile::VariantVrs { reference: None };
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    assert!(
+        SketchSet::build(&c, &format!("{dir}input.vcf"))
+            .unwrap_err()
+            .to_string()
+            .contains("--reference")
+    );
+    c.reference = Some(format!("{dir}ref.fa"));
+    let vcf = SketchSet::build(&c, &format!("{dir}input.vcf")).unwrap();
+    let bcf = SketchSet::build(&c, &format!("{dir}input.bcf")).unwrap();
+    assert_eq!(vcf.sketches(), bcf.sketches());
+    assert_eq!(vcf.sketches()[0].estimate().value, Some(want));
+    assert!(matches!(
+        vcf.profile(),
+        Profile::VariantVrs { reference: Some(_) }
+    ));
+    let back = SketchSet::from_bytes(&vcf.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), vcf.profile());
+    // VRS and VCF-style normalisation are distinct profiles (MEMO 8.5).
+    let mut a = c.clone();
+    a.profile = Profile::VariantAllele { reference: None };
+    let allele = SketchSet::build(&a, &format!("{dir}input.vcf")).unwrap();
+    assert!(allele.compare(&vcf).is_err());
+}

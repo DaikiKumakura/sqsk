@@ -198,6 +198,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
+- id: SQSK-BIO-016
+  description: variant-vrs profile (GA4GH VRS 2.0 allele identifiers)
+  implementation: [crates/sqsk-variant/src/vrs.rs, crates/sqsk-variant/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-variant/src/vrs.rs, crates/sqsk-variant/tests/variant.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["vrs_identifiers_equal_vrs_python: all 124 fixture alleles (including reference length expressions) give the identifiers of vrs-python 2.3.3 ga4gh_identify after normalize (ADR-0031)", "digests_match_vrs_python_docstrings (sha512t24u, SequenceLocation digest)", "variant_vrs_profile_matches_vrs_python (VCF = BCF, distinct identifiers, separate from variant-allele)"]}
 - id: SQSK-BIO-015
   description: variant-sv profile (precise symbolic structural variants and breakend junctions; imprecise calls never collapsed)
   implementation: [crates/sqsk-variant/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]

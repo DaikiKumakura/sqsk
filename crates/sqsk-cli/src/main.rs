@@ -43,6 +43,8 @@ enum ProfileName {
     VariantAllele,
     /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
     VariantGenotype,
+    /// GA4GH VRS 2.0 allele identifiers (needs --reference).
+    VariantVrs,
     /// Precise structural variants from VCF/BCF (symbolic alleles with extent, breakend junctions).
     VariantSv,
     /// Canonical alignment records (name, segment, position, strand, CIGAR) of every mapped record.
@@ -459,6 +461,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::Fragment => Profile::Fragment,
                 ProfileName::AlignmentRecord => Profile::AlignmentRecord,
                 ProfileName::VariantSv => Profile::VariantSv,
+                ProfileName::VariantVrs => Profile::VariantVrs { reference: None },
                 ProfileName::AnnotationFeature => Profile::AnnotationFeature { feature_type },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {

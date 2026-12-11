@@ -1759,6 +1759,7 @@ dependencies = [
  "noodles-bcf",
  "noodles-vcf",
  "proptest",
+ "sha2 0.10.9",
  "sqsk-fastx",
  "sqsk-hash",
 ]
