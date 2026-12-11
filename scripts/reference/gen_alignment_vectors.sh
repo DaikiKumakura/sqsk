@@ -33,6 +33,8 @@ samtools view --no-PG -h "$out/fragments.bam" > "$out/fragments.sam"
 rm -f "$out/fragments_raw.sam"
 samtools markdup --no-PG "$out/fragments.bam" - | samtools view -c -f 0x43 -F 0xD0C - > "$out/expected_fragments_distinct.txt"
 samtools view -c -f 0x43 -F 0x90C "$out/fragments.bam" > "$out/expected_fragments_candidates.txt"
+# Alignment records: every mapped record, canonical text, distinct count.
+samtools view -F 0x4 "$out/input.bam" | python3 "$here/alignment_records.py" | LC_ALL=C sort -u | wc -l | tr -d ' ' > "$out/expected_records_distinct.txt"
 printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar","samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' input.bam | samtools fastq","samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' input.bam | bedtools bamtobed -cigar"]}\n' \
   "$(samtools --version | sed -n 1p | cut -d" " -f2)" "$(bedtools --version | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
