@@ -201,3 +201,10 @@ Each ADR records a consequential decision, its rationale and status.
 - A reference is required (`--reference`); its content digest is a profile parameter, as for variant-allele. VRS and VCF-style left normalisation are different profiles (MEMO 8.5) and are never compared.
 - Parity: every allele of the variant fixture gives the identifier vrs-python 2.3.3 computes with an in-memory sequence proxy (`scripts/reference/vrs_ids.py`, run in the variant fixture job).
 - Not claimed: VRS objects other than Allele, VRS 1.3 identifiers, refget sequence collections, or GA4GH compliance beyond these tested identifiers (MEMO 24.8).
+
+## ADR-0032 — rna-kmer, protein-kmer and translated-kmer profiles
+- Status: accepted as the agent's default under the owner's instruction to finish the remaining work (2026-12-11); open for owner review.
+- `protein-kmer` (k in residues): every window of k upper-cased residues, without symbol filtering, as sourmash `add_protein` does.
+- `translated-kmer` (k in residues): the six-frame translation of the upper-cased DNA (three forward frames and three of the reverse complement, full codons only) with the standard genetic code (NCBI table 1), the four-fold degenerate codons ending in N translated, and every other codon with a non-ACGT symbol written `X`; stops are `*`. This is sourmash 4.9 translation. The genetic code is recorded (`genetic_code: 1`); other codes would be another parameter value.
+- Both have their own hash domains; with the sourmash hash (seed 42) their hashes equal sourmash protein MinHash hashes, verified on complete hash sets for k = 5, 7 and 10.
+- `rna-kmer`: k-mers over A, C, G, U, written with U; forward-only by default because RNA libraries are usually stranded (`canonical` optional); T is read as U unless rejected (`t_to_u`). Its elements are the dna-kmer elements written with U, so the two never share a hash domain by accident.

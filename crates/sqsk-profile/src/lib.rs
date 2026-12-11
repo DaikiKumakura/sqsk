@@ -94,6 +94,27 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// RNA k-mers over A, C, G, U (ADR-0032).
+    RnaKmer {
+        /// k-mer length, 1..=1024.
+        k: usize,
+        /// Lexicographic minimum with the reverse complement (off by
+        /// default: RNA is usually stranded).
+        canonical: bool,
+        /// T read as U (`true`) or rejected as invalid.
+        t_to_u: bool,
+    },
+    /// Amino-acid k-mers of protein sequences (sourmash protein semantics).
+    ProteinKmer {
+        /// k-mer length in residues, 1..=1024.
+        k: usize,
+    },
+    /// Amino-acid k-mers of the six-frame translation of DNA (standard
+    /// genetic code, sourmash translate semantics).
+    TranslatedKmer {
+        /// k-mer length in residues, 1..=1024.
+        k: usize,
+    },
     /// GA4GH VRS 2.0 allele identifiers of normalised alleles (ADR-0031);
     /// always against a reference.
     VariantVrs {
@@ -156,7 +177,11 @@ pub struct ExtractionStats {
 impl Profile {
     /// Validate parameters.
     pub fn validate(&self) -> Result<(), ProfileError> {
-        if let Self::DnaKmer { k, .. } | Self::SourmashDna { k } = self
+        if let Self::DnaKmer { k, .. }
+        | Self::SourmashDna { k }
+        | Self::RnaKmer { k, .. }
+        | Self::ProteinKmer { k }
+        | Self::TranslatedKmer { k } = self
             && !(1..=1024).contains(k)
         {
             return Err(ProfileError(format!("k = {k} outside 1..=1024")));
@@ -194,6 +219,9 @@ impl Profile {
             Self::AlignmentRecord => "alignment-record",
             Self::VariantSv => "variant-sv",
             Self::VariantVrs { .. } => "variant-vrs",
+            Self::RnaKmer { .. } => "rna-kmer",
+            Self::ProteinKmer { .. } => "protein-kmer",
+            Self::TranslatedKmer { .. } => "translated-kmer",
             Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
@@ -276,6 +304,15 @@ impl Profile {
             Self::Fragment => "sqsk/fragment/v1/ends=unclipped-five-prime".into(),
             Self::AlignmentRecord => "sqsk/alignment-record/v1".into(),
             Self::VariantSv => "sqsk/variant-sv/v1".into(),
+            Self::RnaKmer {
+                k,
+                canonical,
+                t_to_u,
+            } => format!("sqsk/rna-kmer/v1/k={k}/canonical={canonical}/t-to-u={t_to_u}"),
+            Self::ProteinKmer { k } => format!("sqsk/protein-kmer/v1/k={k}"),
+            Self::TranslatedKmer { k } => {
+                format!("sqsk/translated-kmer/v1/k={k}/genetic-code=1/frames=6")
+            }
             Self::VariantVrs { reference } => format!(
                 "sqsk/variant-vrs/v1/vrs=2.0/reference-sha256={}",
                 reference.as_deref().unwrap_or("unset")
@@ -419,6 +456,55 @@ impl Profile {
                     d["namespace_requirements"] =
                         json!("sample names are comparable only within the same naming of samples");
                 }
+                d
+            }
+            Self::RnaKmer {
+                k,
+                canonical,
+                t_to_u,
+            } => {
+                let mut d = common(
+                    &format!("RNA k-mer of length {k}"),
+                    "ASCII bytes of the uppercase k-mer (A,C,G,U)",
+                    json!({"case": "uppercase", "t_policy": if *t_to_u { "to-u" } else { "reject" }, "alphabet": "ACGU"}),
+                    "k-mers containing any symbol outside A, C, G, U (and T when converted) are skipped and counted as filtered",
+                    if *canonical {
+                        "canonical: lexicographic minimum of k-mer and reverse complement"
+                    } else {
+                        "forward strand only (stranded RNA)"
+                    },
+                );
+                d["parameters"] = json!({"k": k, "canonical": canonical, "t_to_u": t_to_u});
+                d
+            }
+            Self::ProteinKmer { k } => {
+                let mut d = common(
+                    &format!("amino-acid k-mer of length {k}"),
+                    "ASCII bytes of the uppercase k-mer",
+                    json!({"case": "uppercase", "alphabet": "as written (sourmash add_protein semantics: no symbol filtering)"}),
+                    "none: every window of k residues is an element",
+                    "not applicable",
+                );
+                d["parameters"] = json!({"k": k});
+                d["compatibility_rules"] = json!(
+                    "elements equal sourmash protein k-mers; hashed with sourmash murmur64 (seed 42) they equal sourmash protein MinHash hashes"
+                );
+                d
+            }
+            Self::TranslatedKmer { k } => {
+                let mut d = common(
+                    &format!(
+                        "amino-acid k-mer of length {k} from the six-frame translation of DNA"
+                    ),
+                    "ASCII bytes of the uppercase amino-acid k-mer ('*' stop, 'X' untranslatable codon)",
+                    json!({"genetic_code": 1, "frames": "3 forward + 3 reverse-complement, full codons only", "codons": "standard table plus four-fold degenerate codons ending in N; other codons with non-ACGT symbols translate to X (sourmash 4.9 semantics)"}),
+                    "none: every window of k residues of every frame is an element",
+                    "both strands (six frames); no canonical form",
+                );
+                d["parameters"] = json!({"k": k, "genetic_code": 1});
+                d["compatibility_rules"] = json!(
+                    "elements equal sourmash translated protein k-mers; hashed with sourmash murmur64 (seed 42) they equal sourmash protein MinHash hashes of DNA input"
+                );
                 d
             }
             Self::VariantVrs { reference } => {
@@ -577,6 +663,63 @@ impl Profile {
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
             )),
+            Self::RnaKmer {
+                k,
+                canonical,
+                t_to_u,
+            } => {
+                // Work in DNA space (U as T), emit with U.
+                let dna: Vec<u8> = rec
+                    .seq
+                    .iter()
+                    .map(|&b| match b.to_ascii_uppercase() {
+                        b'U' => b'T',
+                        b'T' if !*t_to_u => b'X',
+                        x => x,
+                    })
+                    .collect();
+                let mode = if *canonical {
+                    Orient::LexMin
+                } else {
+                    Orient::Forward
+                };
+                extract_kmers(&dna, *k, mode, UPolicy::Reject, stats, buf, &mut |e| {
+                    let rna: Vec<u8> = e
+                        .iter()
+                        .map(|&b| if b == b'T' { b'U' } else { b })
+                        .collect();
+                    emit(&rna)
+                })
+            }
+            Self::ProteinKmer { k } => {
+                let seq = rec.seq.to_ascii_uppercase();
+                for w in seq.windows(*k) {
+                    stats.elements += 1;
+                    emit(w);
+                }
+                Ok(())
+            }
+            Self::TranslatedKmer { k } => {
+                let fw = rec.seq.to_ascii_uppercase();
+                let rc: Vec<u8> = fw.iter().rev().map(|&b| sourmash_complement(b)).collect();
+                for frame in 0..3 {
+                    for strand in [&fw, &rc] {
+                        let aa: Vec<u8> = strand
+                            .get(frame..)
+                            .unwrap_or_default()
+                            .as_chunks::<3>()
+                            .0
+                            .iter()
+                            .map(|c| translate_codon(c))
+                            .collect();
+                        for w in aa.windows(*k) {
+                            stats.elements += 1;
+                            emit(w);
+                        }
+                    }
+                }
+                Ok(())
+            }
             Self::VariantVrs { .. } => Err(ProfileError(
                 "the variant-vrs profile needs VCF or BCF input".into(),
             )),
@@ -651,6 +794,45 @@ fn is_iupac_nucleotide(b: u8) -> bool {
 }
 
 #[inline]
+/// sourmash's complement for translation: A, C, G, T, N; others become 0.
+fn sourmash_complement(b: u8) -> u8 {
+    match b {
+        b'A' => b'T',
+        b'C' => b'G',
+        b'G' => b'C',
+        b'T' => b'A',
+        b'N' => b'N',
+        _ => 0,
+    }
+}
+
+/// Standard genetic code (NCBI table 1) with the four-fold degenerate
+/// codons ending in N, as sourmash; anything else is `X`.
+fn translate_codon(c: &[u8]) -> u8 {
+    let idx = |b: u8| match b {
+        b'T' => Some(0),
+        b'C' => Some(1),
+        b'A' => Some(2),
+        b'G' => Some(3),
+        _ => None,
+    };
+    // TCAG order: amino acids of codons TTT, TTC, TTA, TTG, TCT, ...
+    const AA: &[u8; 64] = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+    match (idx(c[0]), idx(c[1]), idx(c[2])) {
+        (Some(a), Some(b), Some(x)) => AA[a * 16 + b * 4 + x],
+        (Some(a), Some(b), None) if c[2] == b'N' => {
+            // Four-fold degenerate boxes only.
+            let first = AA[a * 16 + b * 4];
+            if (0..4).all(|x| AA[a * 16 + b * 4 + x] == first) {
+                first
+            } else {
+                b'X'
+            }
+        }
+        _ => b'X',
+    }
+}
+
 fn complement(b: u8) -> u8 {
     match b {
         b'A' => b'T',

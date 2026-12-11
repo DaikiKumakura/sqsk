@@ -1349,3 +1349,96 @@ fn variant_vrs_profile_matches_vrs_python() {
     let allele = SketchSet::build(&a, &format!("{dir}input.vcf")).unwrap();
     assert!(allele.compare(&vcf).is_err());
 }
+
+#[test]
+fn protein_and_translated_kmers_match_sourmash() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/sourmash/"
+    );
+    let v: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{dir}protein_vectors.json")).unwrap(),
+    )
+    .unwrap();
+    let hashes = |s: &SketchSet| -> Vec<u64> {
+        match &s.sketches()[0] {
+            AnySketch::FracMinHash(m) => m.hashes().collect(),
+            _ => unreachable!(),
+        }
+    };
+    for case in v["cases"].as_array().unwrap() {
+        let k = case["k"].as_u64().unwrap() as usize;
+        let want = |key: &str| -> Vec<u64> {
+            case[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| h.as_u64().unwrap())
+                .collect()
+        };
+        let mut c = cfg();
+        c.hash = sqsk_hash::HashAlgorithm::SourmashMurmur64;
+        c.seed = 42;
+        c.sketches = vec![SketchSpec::parse("fmh:1").unwrap()];
+        c.profile = Profile::ProteinKmer { k };
+        let p = SketchSet::build(&c, &format!("{dir}protein.fa")).unwrap();
+        assert_eq!(hashes(&p), want("protein_hashes"), "protein k={k}");
+        c.profile = Profile::TranslatedKmer { k };
+        let t = SketchSet::build(&c, &format!("{dir}input.fa")).unwrap();
+        assert_eq!(hashes(&t), want("translated_hashes"), "translated k={k}");
+        let back = SketchSet::from_bytes(&t.to_bytes(Codec::Zstd).unwrap()).unwrap();
+        assert_eq!(back.profile(), t.profile());
+    }
+}
+
+#[test]
+fn rna_kmers_are_dna_kmers_written_with_u() {
+    let collect = |p: &Profile, seq: &[u8]| {
+        let rec = sqsk_fastx::Record {
+            header: b"r".to_vec(),
+            seq: seq.to_vec(),
+            qual: None,
+        };
+        let mut out = Vec::new();
+        let mut st = sqsk_profile::ExtractionStats::default();
+        p.extract(&rec, &mut st, &mut Vec::new(), &mut |e| {
+            out.push(e.to_vec())
+        })
+        .unwrap();
+        (out, st.filtered)
+    };
+    let seq = b"ACGUUGCAnACGTTGCAUUGGCCA";
+    for canonical in [false, true] {
+        let rna = Profile::RnaKmer {
+            k: 5,
+            canonical,
+            t_to_u: true,
+        };
+        let dna = Profile::DnaKmer {
+            k: 5,
+            canonical,
+            u_policy: UPolicy::ToT,
+        };
+        let (r, rf) = collect(&rna, seq);
+        let (d, df) = collect(&dna, seq);
+        let d_as_u: Vec<Vec<u8>> = d
+            .iter()
+            .map(|e| {
+                e.iter()
+                    .map(|&b| if b == b'T' { b'U' } else { b })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(r, d_as_u);
+        assert_eq!(rf, df);
+    }
+    // With T rejected, windows containing T are filtered.
+    let strict = Profile::RnaKmer {
+        k: 5,
+        canonical: false,
+        t_to_u: false,
+    };
+    let (r, f) = collect(&strict, b"ACGUAT");
+    assert_eq!(r, vec![b"ACGUA".to_vec()]);
+    assert_eq!(f, 1);
+}

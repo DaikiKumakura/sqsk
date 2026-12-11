@@ -198,6 +198,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
+- id: SQSK-BIO-017
+  description: rna-kmer, protein-kmer and translated-kmer profiles
+  implementation: [crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-cli/src/main.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["protein_and_translated_kmers_match_sourmash: complete hash sets (scaled 1) for k = 5, 7, 10 equal sourmash 4.9.4 add_protein and six-frame add_sequence (ADR-0032)", "rna_kmers_are_dna_kmers_written_with_u (forward and canonical; T rejection)"]}
 - id: SQSK-IO-005
   description: bzip2 and xz input (pure Rust; concatenated streams)
   implementation: [crates/sqsk-io/src/lib.rs]

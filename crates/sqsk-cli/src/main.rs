@@ -43,6 +43,12 @@ enum ProfileName {
     VariantAllele,
     /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
     VariantGenotype,
+    /// RNA k-mers over ACGU (forward unless --canonical; T read as U unless --reject-t).
+    RnaKmer,
+    /// Amino-acid k-mers of protein FASTA/FASTQ (sourmash protein semantics; -k in residues).
+    ProteinKmer,
+    /// Amino-acid k-mers of the six-frame translation of DNA (standard code; -k in residues).
+    TranslatedKmer,
     /// GA4GH VRS 2.0 allele identifiers (needs --reference).
     VariantVrs,
     /// Precise structural variants from VCF/BCF (symbolic alleles with extent, breakend junctions).
@@ -100,6 +106,12 @@ enum Command {
         /// Treat U as invalid instead of converting it to T.
         #[arg(long)]
         reject_u: bool,
+        /// rna-kmer: use canonical k-mers (minimum with the reverse complement).
+        #[arg(long)]
+        canonical: bool,
+        /// rna-kmer: treat T as invalid instead of reading it as U.
+        #[arg(long)]
+        reject_t: bool,
         /// Namespace for read-id.
         #[arg(long, default_value = "")]
         namespace: String,
@@ -422,6 +434,8 @@ fn run(cli: Cli) -> Result<(), CliError> {
             kmer,
             no_canonical,
             reject_u,
+            canonical,
+            reject_t,
             namespace,
             keep_mate_suffix,
             anchor,
@@ -462,6 +476,13 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::AlignmentRecord => Profile::AlignmentRecord,
                 ProfileName::VariantSv => Profile::VariantSv,
                 ProfileName::VariantVrs => Profile::VariantVrs { reference: None },
+                ProfileName::RnaKmer => Profile::RnaKmer {
+                    k: kmer,
+                    canonical,
+                    t_to_u: !reject_t,
+                },
+                ProfileName::ProteinKmer => Profile::ProteinKmer { k: kmer },
+                ProfileName::TranslatedKmer => Profile::TranslatedKmer { k: kmer },
                 ProfileName::AnnotationFeature => Profile::AnnotationFeature { feature_type },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {

@@ -1908,6 +1908,17 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             }
         }
         "interval" => Profile::Interval,
+        "rna-kmer" => Profile::RnaKmer {
+            k: d["parameters"]["k"].as_u64()? as usize,
+            canonical: d["parameters"]["canonical"].as_bool()?,
+            t_to_u: d["parameters"]["t_to_u"].as_bool()?,
+        },
+        "protein-kmer" => Profile::ProteinKmer {
+            k: d["parameters"]["k"].as_u64()? as usize,
+        },
+        "translated-kmer" => Profile::TranslatedKmer {
+            k: d["parameters"]["k"].as_u64()? as usize,
+        },
         "fragment" => Profile::Fragment,
         "alignment-record" => Profile::AlignmentRecord,
         "variant-sv" => Profile::VariantSv,
