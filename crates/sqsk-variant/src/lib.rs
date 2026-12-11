@@ -67,7 +67,16 @@ impl std::error::Error for VariantError {}
 
 impl From<io::Error> for VariantError {
     fn from(e: io::Error) -> Self {
-        Self(e.to_string())
+        // Keep the causes (noodles reports "invalid record" with the reason
+        // in its source chain).
+        let mut msg = e.to_string();
+        let mut src = std::error::Error::source(&e);
+        while let Some(s) = src {
+            msg.push_str(": ");
+            msg.push_str(&s.to_string());
+            src = s.source();
+        }
+        Self(msg)
     }
 }
 
@@ -431,5 +440,133 @@ impl VariantReader {
             out.reverse();
             self.pending = out;
         }
+    }
+
+    /// Structural-variant elements of the next record (ADR-0030), or `None`
+    /// at the end. Sequence alleles are ignored; symbolic and breakend
+    /// alleles that cannot be given an exact identity are counted in
+    /// `stats.skipped`:
+    /// - symbolic `<TYPE...>` (not `<*>`/`<NON_REF>`): contig, 0x00, POS,
+    ///   ALT text, 0x00, END (8-byte little-endian each); END from INFO/END,
+    ///   else POS + |SVLEN|; `<INS...>` uses SVLEN as its "END" field;
+    ///   skipped when IMPRECISE, CIPOS or CIEND is present or the extent is
+    ///   unknown;
+    /// - breakend `t[p[`, `t]p]`, `]p]t`, `[p[t` with a single base `t`: the
+    ///   junction as its two sides (contig, 0x00, position, orientation
+    ///   `+` sequence kept left of the position / `-` kept right), sorted,
+    ///   so both mate records give one element; skipped when IMPRECISE or
+    ///   with inserted bases.
+    pub fn next_sv_record(&mut self) -> Result<Option<Vec<Vec<u8>>>, VariantError> {
+        let n = match &mut self.inner {
+            Inner::Vcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+            Inner::Bcf(r) => r.read_record_buf(&self.header, &mut self.buf)?,
+        };
+        if n == 0 {
+            return Ok(None);
+        }
+        self.stats.records += 1;
+        let rec = self.stats.records;
+        let bad = |m: String| VariantError(format!("record {rec}: {m}"));
+        use vcf::variant::record_buf::info::field::Value as V;
+        use vcf::variant::record_buf::info::field::value::Array as A;
+        let info = self.buf.info();
+        let has = |k: &str| info.get(k).is_some();
+        let int = |k: &str, alt: usize| -> Option<i64> {
+            match info.get(k)?? {
+                V::Integer(n) => Some(i64::from(*n)),
+                V::Array(A::Integer(v)) => {
+                    v.get(alt).or(v.first()).copied().flatten().map(i64::from)
+                }
+                _ => None,
+            }
+        };
+        let imprecise = has("IMPRECISE") || has("CIPOS") || has("CIEND");
+        let contig = self.buf.reference_sequence_name().to_string();
+        let pos = self
+            .buf
+            .variant_start()
+            .map(|p| usize::from(p) as i64)
+            .ok_or_else(|| bad("no position".into()))?;
+        let mut out = Vec::new();
+        let alts: Vec<String> = self
+            .buf
+            .alternate_bases()
+            .as_ref()
+            .iter()
+            .map(|a| a.clone().unwrap_or_default())
+            .collect();
+        for (i, alt) in alts.iter().enumerate() {
+            let alt = alt.as_str();
+            if let Some(body) = alt.strip_prefix('<').and_then(|a| a.strip_suffix('>')) {
+                if body == "*" || body == "NON_REF" {
+                    continue;
+                }
+                let ins = body.starts_with("INS");
+                let end = if ins {
+                    int("SVLEN", i).map(i64::abs)
+                } else {
+                    int("END", i).or_else(|| int("SVLEN", i).map(|l| pos + l.abs()))
+                };
+                match end {
+                    Some(end) if !imprecise && (ins || end >= pos) => {
+                        let mut e = Vec::new();
+                        e.extend_from_slice(contig.as_bytes());
+                        e.push(0);
+                        e.extend_from_slice(&pos.to_le_bytes());
+                        e.extend_from_slice(alt.as_bytes());
+                        e.push(0);
+                        e.extend_from_slice(&end.to_le_bytes());
+                        out.push(e);
+                    }
+                    _ => self.stats.skipped += 1,
+                }
+                continue;
+            }
+            if alt.contains(['[', ']']) {
+                match parse_breakend(alt) {
+                    Some((t, mate, mpos, own_left, mate_left)) if !imprecise && t.len() == 1 => {
+                        let a = (contig.as_bytes().to_vec(), pos, own_left);
+                        let b = (mate.as_bytes().to_vec(), mpos, mate_left);
+                        let (a, b) = if b < a { (b, a) } else { (a, b) };
+                        let mut e = b"BND\0".to_vec();
+                        for (c, p, left) in [a, b] {
+                            e.extend_from_slice(&c);
+                            e.push(0);
+                            e.extend_from_slice(&p.to_le_bytes());
+                            e.push(if left { b'+' } else { b'-' });
+                        }
+                        out.push(e);
+                    }
+                    Some(_) => self.stats.skipped += 1,
+                    None => return Err(bad(format!("malformed breakend ALT {alt:?}"))),
+                }
+            }
+        }
+        self.stats.alleles += out.len() as u64;
+        Ok(Some(out))
+    }
+}
+
+/// Parse a breakend ALT into (local bases, mate contig, mate position,
+/// whether the local sequence is kept left of POS, whether the mate's
+/// sequence is kept left of its position). VCF 4.3 section 5.4:
+/// `t[p[` local left, mate right; `t]p]` local left, mate left (reverse
+/// complemented); `]p]t` local right, mate left; `[p[t` local right, mate
+/// right (reverse complemented).
+fn parse_breakend(alt: &str) -> Option<(&str, &str, i64, bool, bool)> {
+    let b = alt.find(['[', ']'])?;
+    let br = alt.as_bytes()[b] as char;
+    let close = b + 1 + alt[b + 1..].find(br)?;
+    let inner = &alt[b + 1..close];
+    let (mate, mpos) = inner.rsplit_once(':')?;
+    let mpos: i64 = mpos.parse().ok().filter(|&p| p >= 1)?;
+    if mate.is_empty() {
+        return None;
+    }
+    let (before, after) = (&alt[..b], &alt[close + 1..]);
+    match (before.is_empty(), after.is_empty()) {
+        (false, true) => Some((before, mate, mpos, true, br == ']')),
+        (true, false) => Some((after, mate, mpos, false, br == ']')),
+        _ => None,
     }
 }

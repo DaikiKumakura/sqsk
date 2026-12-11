@@ -878,9 +878,18 @@ impl SketchSet {
             }
             let mut reader =
                 sqsk_variant::VariantReader::new(kind, input.reader).map_err(|e| in_err(&e))?;
-            while let Some(a) = reader
-                .next_allele(reference.as_ref())
-                .map_err(|e| in_err(&e))?
+            while matches!(set.profile, Profile::VariantSv) {
+                let Some(elements) = reader.next_sv_record().map_err(|e| in_err(&e))? else {
+                    break;
+                };
+                for e in elements {
+                    set.add_element(&e);
+                }
+            }
+            while !matches!(set.profile, Profile::VariantSv)
+                && let Some(a) = reader
+                    .next_allele(reference.as_ref())
+                    .map_err(|e| in_err(&e))?
             {
                 a.encode(&mut buf);
                 if let Profile::VariantGenotype { .. } = set.profile {
@@ -1889,6 +1898,7 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
         "interval" => Profile::Interval,
         "fragment" => Profile::Fragment,
         "alignment-record" => Profile::AlignmentRecord,
+        "variant-sv" => Profile::VariantSv,
         "annotation-feature" => Profile::AnnotationFeature {
             feature_type: d["parameters"]["feature_type"].as_str()?.into(),
         },

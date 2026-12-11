@@ -1248,3 +1248,48 @@ fn alignment_record_profile_matches_samtools_view() {
     assert_eq!(one("2=1X3M"), one("6M"));
     assert_ne!(one("2M1I3M"), one("6M"));
 }
+
+#[test]
+fn variant_sv_profile_matches_bcftools_query() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/variant/"
+    );
+    let want: f64 = std::fs::read_to_string(format!("{dir}expected_sv_distinct.txt"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut c = cfg();
+    c.profile = Profile::VariantSv;
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    let vcf = SketchSet::build(&c, &format!("{dir}sv.vcf")).unwrap();
+    let bcf = SketchSet::build(&c, &format!("{dir}sv.bcf")).unwrap();
+    assert_eq!(vcf.sketches(), bcf.sketches());
+    assert_eq!(vcf.sketches()[0].estimate().value, Some(want));
+    // Imprecise calls, inserted-base and single breakends are filtered.
+    assert!(vcf.stats().filtered > 0);
+    let back = SketchSet::from_bytes(&vcf.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), &Profile::VariantSv);
+    // The two mate records of a junction are one element.
+    let head = "##fileformat=VCFv4.3\n##contig=<ID=a,length=1000>\n##contig=<ID=b,length=1000>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
+    let one = |rows: &str| {
+        let p = write_tmp("bnd.vcf", format!("{head}{rows}").as_bytes());
+        SketchSet::build(&c, &p).unwrap().sketches()[0]
+            .estimate()
+            .value
+    };
+    assert_eq!(
+        one("a\t10\t.\tN\tN[b:20[\t.\t.\t.\nb\t20\t.\tN\t]a:10]N\t.\t.\t.\n"),
+        Some(1.0)
+    );
+    assert_eq!(
+        one("a\t10\t.\tN\tN[b:20[\t.\t.\t.\nb\t20\t.\tN\tN]a:10]\t.\t.\t.\n"),
+        Some(2.0)
+    );
+    let p = write_tmp(
+        "badbnd.vcf",
+        format!("{head}a\t10\t.\tN\tN[b20[\t.\t.\t.\n").as_bytes(),
+    );
+    assert!(SketchSet::build(&c, &p).is_err());
+}

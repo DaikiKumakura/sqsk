@@ -43,6 +43,8 @@ enum ProfileName {
     VariantAllele,
     /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
     VariantGenotype,
+    /// Precise structural variants from VCF/BCF (symbolic alleles with extent, breakend junctions).
+    VariantSv,
     /// Canonical alignment records (name, segment, position, strand, CIGAR) of every mapped record.
     AlignmentRecord,
     /// Paired-end fragments: unclipped 5' ends of both mates (needs MC tags, samtools fixmate -m).
@@ -456,6 +458,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::Interval => Profile::Interval,
                 ProfileName::Fragment => Profile::Fragment,
                 ProfileName::AlignmentRecord => Profile::AlignmentRecord,
+                ProfileName::VariantSv => Profile::VariantSv,
                 ProfileName::AnnotationFeature => Profile::AnnotationFeature { feature_type },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {

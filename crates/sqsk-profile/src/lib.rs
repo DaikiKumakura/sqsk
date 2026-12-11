@@ -94,6 +94,9 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// Precise structural variants from VCF/BCF: symbolic alleles with
+    /// their extent and breakend junctions (ADR-0030).
+    VariantSv,
     /// Canonical alignment records: every mapped record with read name,
     /// segment, position, strand and CIGAR (SAM, BAM or CRAM; ADR-0029).
     AlignmentRecord,
@@ -183,13 +186,14 @@ impl Profile {
             Self::Interval => "interval",
             Self::Fragment => "fragment",
             Self::AlignmentRecord => "alignment-record",
+            Self::VariantSv => "variant-sv",
             Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
 
     /// Whether elements come from variant records (VCF/BCF input).
     pub fn needs_variants(&self) -> bool {
-        self.variant_reference().is_some()
+        self.variant_reference().is_some() || matches!(self, Self::VariantSv)
     }
 
     /// Reference digest field of the variant profiles (`None` otherwise).
@@ -263,6 +267,7 @@ impl Profile {
             Self::Interval => "sqsk/interval/v1".into(),
             Self::Fragment => "sqsk/fragment/v1/ends=unclipped-five-prime".into(),
             Self::AlignmentRecord => "sqsk/alignment-record/v1".into(),
+            Self::VariantSv => "sqsk/variant-sv/v1".into(),
             Self::AnnotationFeature { feature_type } => {
                 format!("sqsk/annotation-feature/v1/type={feature_type}")
             }
@@ -404,6 +409,21 @@ impl Profile {
                 }
                 d
             }
+            Self::VariantSv => {
+                let mut d = common(
+                    "precise structural variant: symbolic allele with extent, or breakend junction",
+                    "symbolic: contig, 0x00, POS (8-byte LE), ALT text, 0x00, END (8-byte LE; SVLEN for <INS>); breakend: 'BND', 0x00, then both sides (contig, 0x00, position 8-byte LE, '+' kept left / '-' kept right) in ascending order",
+                    json!({"end": "INFO/END, else POS + |SVLEN|", "breakend": "VCF 4.3 section 5.4 orientation; mate records give one junction", "no_left_alignment": "positions as written"}),
+                    "sequence alleles, <*> and <NON_REF> are ignored; IMPRECISE or CIPOS/CIEND records, unknown extents, single breakends and breakends with inserted bases are skipped and counted as filtered",
+                    "forward strand of the reference; breakend orientation explicit",
+                );
+                d["input_format_constraints"] = json!(["VCF", "BCF"]);
+                d["reference_requirements"] = json!(
+                    "contig names as written; comparable only under the same reference naming"
+                );
+                d["parameters"] = json!({});
+                d
+            }
             Self::AlignmentRecord => {
                 let mut d = common(
                     "one mapped alignment record (primary, secondary or supplementary)",
@@ -525,6 +545,9 @@ impl Profile {
             )),
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
+            )),
+            Self::VariantSv => Err(ProfileError(
+                "the variant-sv profile needs VCF or BCF input".into(),
             )),
             Self::AlignmentRecord => Err(ProfileError(
                 "the alignment-record profile needs SAM, BAM or CRAM input".into(),

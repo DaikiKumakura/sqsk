@@ -198,6 +198,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
+- id: SQSK-BIO-015
+  description: variant-sv profile (precise symbolic structural variants and breakend junctions; imprecise calls never collapsed)
+  implementation: [crates/sqsk-variant/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["variant_sv_profile_matches_bcftools_query: VCF and BCF give equal sketches whose distinct count equals the identities derived from bcftools 1.25 query by scripts/reference/sv_elements.py; mate breakends collapse, other orientations do not (ADR-0030)"]}
 - id: SQSK-BIO-014
   description: alignment-record profile (every mapped record; canonical CIGAR)
   implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]

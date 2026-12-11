@@ -185,3 +185,11 @@ Each ADR records a consequential decision, its rationale and status.
 - Element: read name, segment digit (`0` unpaired or unknown, `1` READ1, `2` READ2), reference name, 1-based POS, strand and canonical CIGAR, for every mapped record. Secondary and supplementary records are records of their own; unmapped records are filtered; record filters apply.
 - CIGAR canonical form: `=` and `X` written as `M`, adjacent equal operations joined, zero-length operations dropped, so aligners that differ only in match/mismatch notation agree. MAPQ, tags and sequence are not part of the identity.
 - Parity: distinct records from SAM, BAM and CRAM equal samtools 1.25 `view -F 0x4` records after the same textual canonicalisation (`scripts/reference/alignment_records.py`).
+
+## ADR-0030 — variant-sv profile
+- Status: accepted as the agent's default under the owner's instruction to finish the remaining work (2026-12-11); open for owner review.
+- Symbolic alleles `<TYPE...>` (except `<*>`, `<NON_REF>`): contig, POS, ALT text and END (INFO/END, else POS + |SVLEN|); `<INS...>` uses |SVLEN| in place of END. No left alignment: positions as written.
+- Breakends `t[p[`, `t]p]`, `]p]t`, `[p[t` with a single base `t`: the junction as its two sides (contig, position, `+` sequence kept left of the position / `-` kept right, VCF 4.3 section 5.4), sorted, so both mate records give one element.
+- Never collapsed (MEMO 8.5): records with IMPRECISE, CIPOS or CIEND, symbolic alleles without a known extent, single breakends and breakends with inserted bases are skipped and counted as filtered. Sequence alleles belong to variant-allele and are ignored.
+- noodles-vcf enforces the VCF 4.3 definitions of reserved INFO keys: a header declaring `SVLEN` with `Number=A` makes every record unreadable. Errors now report this cause; such files need their header corrected.
+- Parity: VCF and BCF agree, and the distinct count equals the identities derived from bcftools 1.25 `query` output by `scripts/reference/sv_elements.py`.
