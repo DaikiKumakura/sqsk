@@ -9,7 +9,9 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+bzip2 = "0.6"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
 ruzstd = "0.8"
 sqsk-hash = { path = "../sqsk-hash" }
 

@@ -54,7 +54,7 @@ Each ADR records a consequential decision, its rationale and status.
 - CRC32C of the metadata and of the directory are stored directly after each structure, so range-request readers can verify what they read (senate review, 2026-12-09).
 - The producer writes no timestamps, absolute paths or user names by default, so identical inputs and options give byte-identical `.sqsk` files.
 - Block compression uses pure-Rust codecs (ruzstd, miniz_oxide). Identity is defined on uncompressed payloads.
-- Inputs compressed with bzip2 or xz are detected and rejected with an explicit error until a pure-Rust decoder is integrated (planned 0.5).
+- Inputs compressed with bzip2 or xz were rejected until 0.5; they are now decoded by pure-Rust decoders (bzip2 with the libbz2-rs-sys backend, lzma-rust2), concatenated streams included.
 
 ## ADR-0012 — 0.2 scope: k-hash MinHash deferred; set operations; imported statistics
 - Status: accepted (owner decision, 2026-12-10).

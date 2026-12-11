@@ -199,9 +199,26 @@ fn malformed_inputs_fail_loudly() {
     let p = write_tmp("bad.fq", b"@r1\nACGT\n+\nII\n");
     assert!(SketchSet::build(&cfg(), &p).is_err());
     assert!(SketchSet::build(&cfg(), "definitely-missing-file.fa").is_err());
+    // Truncated bzip2 and xz streams are errors, not short inputs.
     let bz = write_tmp("x.bz2", b"BZh91AY&SY");
-    let e = SketchSet::build(&cfg(), &bz).unwrap_err().to_string();
-    assert!(e.contains("bzip2"), "{e}");
+    assert!(SketchSet::build(&cfg(), &bz).is_err());
+    let xz = write_tmp("x.xz", b"\xfd7zXZ\x00\x00");
+    assert!(SketchSet::build(&cfg(), &xz).is_err());
+}
+
+#[test]
+fn bzip2_and_xz_inputs_equal_plain() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/compression/"
+    );
+    let plain = SketchSet::build(&cfg(), &format!("{dir}sample.fa")).unwrap();
+    for (name, codec) in [("sample.fa.bz2", "bzip2"), ("sample.fa.xz", "xz")] {
+        let s = SketchSet::build(&cfg(), &format!("{dir}{name}")).unwrap();
+        assert_eq!(s.sketches(), plain.sketches(), "{name}");
+        assert_eq!(s.stats(), plain.stats(), "{name}");
+        assert_eq!(s.sources()[0].compression, codec);
+    }
 }
 
 #[test]

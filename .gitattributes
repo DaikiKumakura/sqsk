@@ -11,3 +11,5 @@
 *.gff3 -text
 *.gtf -text
 *.cram binary
+*.bz2 binary
+*.xz binary

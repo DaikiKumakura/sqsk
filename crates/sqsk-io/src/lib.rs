@@ -20,9 +20,9 @@ pub enum Compression {
     Gzip,
     /// Zstandard.
     Zstd,
-    /// bzip2 (detected; not decodable in this version).
+    /// bzip2 (concatenated streams, as pbzip2 writes).
     Bzip2,
-    /// xz (detected; not decodable in this version).
+    /// xz (multiple streams allowed).
     Xz,
 }
 
@@ -59,21 +59,12 @@ impl Compression {
 pub enum InputError {
     /// Underlying I/O error.
     Io(io::Error),
-    /// Compression recognised but not supported by this version.
-    UnsupportedCompression(Compression),
 }
 
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "{e}"),
-            Self::UnsupportedCompression(c) => {
-                write!(
-                    f,
-                    "{} compression is detected but not supported in this version of sqsk",
-                    c.name()
-                )
-            }
         }
     }
 }
@@ -197,7 +188,14 @@ pub fn from_reader(raw: Box<dyn Read>) -> Result<Input, InputError> {
             flate2::bufread::MultiGzDecoder::new(buffered),
         )),
         Compression::Zstd => Box::new(BufReader::with_capacity(1 << 16, MultiZstd::new(buffered)?)),
-        c => return Err(InputError::UnsupportedCompression(c)),
+        Compression::Bzip2 => Box::new(BufReader::with_capacity(
+            1 << 16,
+            bzip2::bufread::MultiBzDecoder::new(buffered),
+        )),
+        Compression::Xz => Box::new(BufReader::with_capacity(
+            1 << 16,
+            lzma_rust2::XzReader::new(buffered, true),
+        )),
     };
     Ok(Input {
         reader,
