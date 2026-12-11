@@ -198,6 +198,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
+- id: SQSK-BIO-014
+  description: alignment-record profile (every mapped record; canonical CIGAR)
+  implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["alignment_record_profile_matches_samtools_view: distinct records from SAM, BAM and CRAM equal samtools 1.25 view -F 0x4 records after the canonicalisation of scripts/reference/alignment_records.py (ADR-0029)"]}
 - id: SQSK-BIO-013
   description: fragment profile (properly paired fragments by both unclipped 5' ends)
   implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]

@@ -567,6 +567,95 @@ impl AlignmentReader {
         Ok(Some(true))
     }
 
+    /// Next alignment-record element into `buf`: for every mapped record
+    /// (primary, secondary and supplementary alike), read name, 0x00,
+    /// segment digit (`0` unpaired or unknown, `1` READ1, `2` READ2), 0x00,
+    /// reference name, 0x00, 1-based POS as 8-byte little-endian, strand
+    /// byte, canonical CIGAR text (`=` and `X` written as `M`, adjacent equal
+    /// operations joined, zero-length operations dropped). `Some(false)` for
+    /// an unmapped or filtered record, `None` at the end.
+    pub fn next_alignment(&mut self, buf: &mut Vec<u8>) -> Result<Option<bool>, AlignmentError> {
+        if !self.read_next()? {
+            return Ok(None);
+        }
+        let flags = self.buf.flags();
+        if flags.is_secondary() {
+            self.stats.secondary += 1;
+        }
+        if flags.is_supplementary() {
+            self.stats.supplementary += 1;
+        }
+        if flags.is_unmapped() || self.excluded() {
+            return Ok(Some(false));
+        }
+        let rec = self.stats.records;
+        let bad = |m: &str| AlignmentError(format!("record {rec}: {m}"));
+        let id = self
+            .buf
+            .reference_sequence_id()
+            .ok_or_else(|| bad("mapped record without reference"))?;
+        let (rname, _) = self
+            .header
+            .reference_sequences()
+            .get_index(id)
+            .ok_or_else(|| bad("reference not in the header"))?;
+        let pos = usize::from(
+            self.buf
+                .alignment_start()
+                .ok_or_else(|| bad("mapped record without POS"))?,
+        ) as i64;
+        let ops: &[sam::alignment::record::cigar::Op] = self.buf.cigar().as_ref();
+        if ops.is_empty() {
+            return Err(bad("mapped record without CIGAR"));
+        }
+        let segment = match (
+            flags.is_segmented(),
+            flags.is_first_segment(),
+            flags.is_last_segment(),
+        ) {
+            (true, true, false) => b'1',
+            (true, false, true) => b'2',
+            _ => b'0',
+        };
+        buf.clear();
+        buf.extend_from_slice(self.buf.name().map(|n| n.as_ref()).unwrap_or(b"*"));
+        buf.push(0);
+        buf.push(segment);
+        buf.push(0);
+        buf.extend_from_slice(rname);
+        buf.push(0);
+        buf.extend_from_slice(&pos.to_le_bytes());
+        buf.push(if flags.is_reverse_complemented() {
+            b'-'
+        } else {
+            b'+'
+        });
+        let mut merged: Vec<(u8, usize)> = Vec::new();
+        for o in ops {
+            let c = match o.kind() {
+                OpKind::Match | OpKind::SequenceMatch | OpKind::SequenceMismatch => b'M',
+                OpKind::Insertion => b'I',
+                OpKind::Deletion => b'D',
+                OpKind::Skip => b'N',
+                OpKind::SoftClip => b'S',
+                OpKind::HardClip => b'H',
+                OpKind::Pad => b'P',
+            };
+            if o.is_empty() {
+                continue;
+            }
+            match merged.last_mut() {
+                Some(last) if last.0 == c => last.1 += o.len(),
+                _ => merged.push((c, o.len())),
+            }
+        }
+        for (c, n) in merged {
+            buf.extend_from_slice(n.to_string().as_bytes());
+            buf.push(c);
+        }
+        Ok(Some(true))
+    }
+
     /// Next read (skipping secondary and supplementary records); `false` at
     /// the end.
     pub fn next_record(&mut self, rec: &mut Record) -> Result<bool, AlignmentError> {

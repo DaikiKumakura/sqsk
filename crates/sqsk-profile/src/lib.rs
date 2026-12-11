@@ -94,6 +94,9 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// Canonical alignment records: every mapped record with read name,
+    /// segment, position, strand and CIGAR (SAM, BAM or CRAM; ADR-0029).
+    AlignmentRecord,
     /// Paired-end fragments by the unclipped 5' ends of both mates (SAM,
     /// BAM or CRAM; ADR-0028).
     Fragment,
@@ -179,6 +182,7 @@ impl Profile {
             Self::VariantGenotype { .. } => "variant-genotype",
             Self::Interval => "interval",
             Self::Fragment => "fragment",
+            Self::AlignmentRecord => "alignment-record",
             Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
@@ -208,7 +212,10 @@ impl Profile {
 
     /// Whether elements come from alignment records (SAM/BAM input).
     pub fn needs_alignments(&self) -> bool {
-        matches!(self, Self::AlignmentPosition { .. } | Self::Fragment)
+        matches!(
+            self,
+            Self::AlignmentPosition { .. } | Self::Fragment | Self::AlignmentRecord
+        )
     }
 
     /// Whether elements come from interval rows (BED, GFF3 or GTF input).
@@ -255,6 +262,7 @@ impl Profile {
             }
             Self::Interval => "sqsk/interval/v1".into(),
             Self::Fragment => "sqsk/fragment/v1/ends=unclipped-five-prime".into(),
+            Self::AlignmentRecord => "sqsk/alignment-record/v1".into(),
             Self::AnnotationFeature { feature_type } => {
                 format!("sqsk/annotation-feature/v1/type={feature_type}")
             }
@@ -396,6 +404,21 @@ impl Profile {
                 }
                 d
             }
+            Self::AlignmentRecord => {
+                let mut d = common(
+                    "one mapped alignment record (primary, secondary or supplementary)",
+                    "read name, 0x00, segment digit ('0' unpaired, '1' READ1, '2' READ2), 0x00, reference name, 0x00, 1-based POS as 8-byte little-endian, strand byte, canonical CIGAR text",
+                    json!({"cigar": "= and X written as M; adjacent equal operations joined; zero-length operations dropped", "position": "SAM POS (leftmost aligned base)"}),
+                    "unmapped records are skipped and counted as filtered; record filters apply",
+                    "strand of the alignment (FLAG 0x10)",
+                );
+                d["input_format_constraints"] = json!(["SAM", "BAM", "CRAM"]);
+                d["reference_requirements"] = json!(
+                    "reference names as in the SAM header; comparable only under the same reference naming"
+                );
+                d["parameters"] = json!({});
+                d
+            }
             Self::Fragment => {
                 let mut d = common(
                     "paired-end fragment of a properly paired primary alignment pair",
@@ -502,6 +525,9 @@ impl Profile {
             )),
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
+            )),
+            Self::AlignmentRecord => Err(ProfileError(
+                "the alignment-record profile needs SAM, BAM or CRAM input".into(),
             )),
             Self::Fragment => Err(ProfileError(
                 "the fragment profile needs SAM, BAM or CRAM input".into(),

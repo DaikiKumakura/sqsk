@@ -179,3 +179,9 @@ Each ADR records a consequential decision, its rationale and status.
 - The mate's end comes from RNEXT, PNEXT, FLAG 0x20 and the MC tag, so each fragment is one record and no mate buffering is needed; a candidate without MC is an error (run `samtools fixmate -m`). Other records are counted as filtered; record filters apply.
 - Parity: on a fixmated fixture with duplicate fragments, varied clipping, FF pairs, unmapped mates and unpaired reads, the distinct count equals the properly paired primary READ1 records samtools 1.25 `markdup` leaves unmarked.
 - Name-based identity is the read-id profile's job; an alignment-record profile is not part of this decision.
+
+## ADR-0029 — alignment-record profile
+- Status: accepted as the agent's default under the owner's instruction to finish the remaining work (2026-12-11); open for owner review.
+- Element: read name, segment digit (`0` unpaired or unknown, `1` READ1, `2` READ2), reference name, 1-based POS, strand and canonical CIGAR, for every mapped record. Secondary and supplementary records are records of their own; unmapped records are filtered; record filters apply.
+- CIGAR canonical form: `=` and `X` written as `M`, adjacent equal operations joined, zero-length operations dropped, so aligners that differ only in match/mismatch notation agree. MAPQ, tags and sequence are not part of the identity.
+- Parity: distinct records from SAM, BAM and CRAM equal samtools 1.25 `view -F 0x4` records after the same textual canonicalisation (`scripts/reference/alignment_records.py`).

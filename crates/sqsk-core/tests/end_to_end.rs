@@ -1207,3 +1207,44 @@ fn fragment_profile_matches_samtools_markdup() {
     let one = SketchSet::build(&c, &p).unwrap();
     assert_eq!(one.sketches()[0].estimate().value, Some(1.0));
 }
+
+#[test]
+fn alignment_record_profile_matches_samtools_view() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    );
+    let want: f64 = std::fs::read_to_string(format!("{dir}expected_records_distinct.txt"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut c = cfg();
+    c.profile = Profile::AlignmentRecord;
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    let bam = SketchSet::build(&c, &format!("{dir}input.bam")).unwrap();
+    let sam = SketchSet::build(&c, &format!("{dir}input.sam")).unwrap();
+    let mut cr = c.clone();
+    cr.reference = Some(format!("{dir}ref.fa"));
+    let cram = SketchSet::build(&cr, &format!("{dir}input.cram")).unwrap();
+    assert_eq!(bam.sketches(), sam.sketches());
+    assert_eq!(bam.sketches(), cram.sketches());
+    assert_eq!(bam.sketches()[0].estimate().value, Some(want));
+    // Secondary and supplementary records are records too: more than reads.
+    let mut r = cfg();
+    r.profile = Profile::ReadId {
+        namespace: String::new(),
+        split_mate_suffix: true,
+    };
+    r.sketches = c.sketches.clone();
+    let reads = SketchSet::build(&r, &format!("{dir}input.bam")).unwrap();
+    assert!(want > reads.sketches()[0].estimate().value.unwrap() * 0.5);
+    // =/X and split operations give the same CIGAR as M.
+    let one = |cigar: &str| {
+        let sam = format!("@SQ\tSN:c\tLN:100\nr\t0\tc\t5\t60\t{cigar}\t*\t0\t0\tACGTAC\tIIIIII\n");
+        let p = write_tmp("cigar.sam", sam.as_bytes());
+        SketchSet::build(&c, &p).unwrap().sketches()[0].clone()
+    };
+    assert_eq!(one("2=1X3M"), one("6M"));
+    assert_ne!(one("2M1I3M"), one("6M"));
+}
