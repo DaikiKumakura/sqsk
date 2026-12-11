@@ -3,7 +3,8 @@
 Name-grouped pairs on chr1: FR proper pairs with soft/hard clips, duplicate
 fragments (equal unclipped 5' ends, different names, sometimes different
 clipping), FF/RF pairs, pairs with an unmapped mate, unpaired reads, and
-secondary/supplementary records. Mate fields are filled by samtools fixmate.
+secondary/supplementary records. The aligner's proper-pair flag (0x2) is set on FR pairs; mate fields and
+MC tags are filled by samtools fixmate (which keeps 0x2 only for FR pairs).
 """
 import random
 
@@ -58,11 +59,11 @@ for n, a5, b5 in frags:
     kind = r.random()
     if kind < 0.8:  # FR proper pair (READ1 forward or reverse)
         if r.random() < 0.5:
-            line(name, 0x1 | 0x40, a5 + la, ca, n)
-            line(name, 0x1 | 0x80 | 0x10, pos_b, cb, n)
+            line(name, 0x1 | 0x2 | 0x40, a5 + la, ca, n)
+            line(name, 0x1 | 0x2 | 0x80 | 0x10, pos_b, cb, n)
         else:
-            line(name, 0x1 | 0x40 | 0x10, pos_b, cb, n)
-            line(name, 0x1 | 0x80, a5 + la, ca, n)
+            line(name, 0x1 | 0x2 | 0x40 | 0x10, pos_b, cb, n)
+            line(name, 0x1 | 0x2 | 0x80, a5 + la, ca, n)
     elif kind < 0.88:  # FF pair: not proper
         line(name, 0x1 | 0x40, a5 + la, ca, n)
         line(name, 0x1 | 0x80, pos_b, cb, n)
