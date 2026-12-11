@@ -11,6 +11,8 @@ bcftools view --no-version -Ob -o "$out/input.bcf" "$out/input.vcf"
 bcftools norm --no-version -m-any -f "$out/ref.fa" -c e "$out/input.vcf" > "$out/expected_norm_ref.vcf"
 # Without reference: split only (as bcftools does without -f).
 bcftools norm --no-version -m-any "$out/input.vcf" > "$out/expected_norm_noref.vcf"
+# VRS identifiers (vrs-python, pinned in the workflow) for every sequence ALT.
+python3 "$here/vrs_ids.py" "$out/ref.fa" "$out/input.vcf" > "$out/expected_vrs.tsv"
 rm -f "$out/ref.fa.fai"
 bash "$here/gen_sv_vectors.sh" "$out"
 printf '{"reference":"bcftools %s","generator":"scripts/reference/gen_variant_vectors.sh","commands":["bcftools norm -m-any -f ref.fa -c e input.vcf","bcftools norm -m-any input.vcf"]}\n' \
