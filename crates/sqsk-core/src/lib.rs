@@ -935,6 +935,15 @@ impl SketchSet {
                         set.stats.filtered += 1;
                     }
                 }
+            } else if let Profile::Fragment = set.profile {
+                while let Some(kept) = reader.next_fragment(&mut buf).map_err(|e| in_err(&e))? {
+                    set.stats.records += 1;
+                    if kept {
+                        set.add_element(&buf);
+                    } else {
+                        set.stats.filtered += 1;
+                    }
+                }
             } else {
                 while reader.next_record(&mut rec).map_err(|e| in_err(&e))? {
                     set.add_record(&rec, &mut buf)?;
@@ -1869,6 +1878,7 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             }
         }
         "interval" => Profile::Interval,
+        "fragment" => Profile::Fragment,
         "annotation-feature" => Profile::AnnotationFeature {
             feature_type: d["parameters"]["feature_type"].as_str()?.into(),
         },

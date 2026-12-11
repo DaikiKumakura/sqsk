@@ -1166,3 +1166,44 @@ fn annotation_feature_profile_matches_gffutils() {
     b.sketches = vec![SketchSpec::parse("interval-union").unwrap()];
     assert!(SketchSet::new(&b).is_err());
 }
+
+#[test]
+fn fragment_profile_matches_samtools_markdup() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/alignment/"
+    );
+    let num = |n: &str| -> f64 {
+        std::fs::read_to_string(format!("{dir}{n}"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    let mut c = cfg();
+    c.profile = Profile::Fragment;
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    let bam = SketchSet::build(&c, &format!("{dir}fragments.bam")).unwrap();
+    let sam = SketchSet::build(&c, &format!("{dir}fragments.sam")).unwrap();
+    assert_eq!(bam.sketches(), sam.sketches());
+    let distinct = num("expected_fragments_distinct.txt");
+    assert_eq!(bam.sketches()[0].estimate().value, Some(distinct));
+    // Elements (with multiplicity) are the candidate READ1 records.
+    assert_eq!(
+        bam.stats().elements as f64,
+        num("expected_fragments_candidates.txt")
+    );
+    assert!(distinct < num("expected_fragments_candidates.txt"));
+    let back = SketchSet::from_bytes(&bam.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), &Profile::Fragment);
+    // A properly paired record without MC (no fixmate) is refused.
+    let sam = "@SQ\tSN:c\tLN:100\nr\t99\tc\t5\t60\t4M\t=\t20\t19\tACGT\tIIII\n";
+    let p = write_tmp("no_mc.sam", sam.as_bytes());
+    let e = SketchSet::build(&c, &p).unwrap_err();
+    assert!(e.to_string().contains("MC"), "{e}");
+    // With MC: ends (c,5,+) and (c,20+4-1=23,-) give one element.
+    let sam = "@SQ\tSN:c\tLN:100\nr\t99\tc\t5\t60\t2S4M\t=\t20\t19\tTTACGT\tIIIIII\tMC:Z:4M1S\n";
+    let p = write_tmp("mc.sam", sam.as_bytes());
+    let one = SketchSet::build(&c, &p).unwrap();
+    assert_eq!(one.sketches()[0].estimate().value, Some(1.0));
+}

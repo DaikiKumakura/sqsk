@@ -43,6 +43,8 @@ enum ProfileName {
     VariantAllele,
     /// Sample genotypes per normalised allele from VCF/BCF (0, 1, o = other ALT, .).
     VariantGenotype,
+    /// Paired-end fragments: unclipped 5' ends of both mates (needs MC tags, samtools fixmate -m).
+    Fragment,
     /// Interval records (contig, start, end) from BED, GFF3 or GTF; add `--sketch interval-union` for exact covered bases.
     Interval,
     /// Stable identifiers of GFF3/GTF features of `--feature-type` (GFF3 ID, GTF gene_id / transcript_id).
@@ -450,6 +452,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::VariantAllele => Profile::VariantAllele { reference: None },
                 ProfileName::VariantGenotype => Profile::VariantGenotype { reference: None },
                 ProfileName::Interval => Profile::Interval,
+                ProfileName::Fragment => Profile::Fragment,
                 ProfileName::AnnotationFeature => Profile::AnnotationFeature { feature_type },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {

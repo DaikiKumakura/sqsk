@@ -198,6 +198,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
+- id: SQSK-BIO-013
+  description: fragment profile (properly paired fragments by both unclipped 5' ends)
+  implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["fragment_profile_matches_samtools_markdup: distinct fragments equal properly paired primary READ1 records kept by samtools 1.25 markdup after fixmate -m; candidates equal samtools view -c -f 0x43 -F 0x90C (ADR-0028)"]}
 - id: SQSK-BIO-012
   description: CRAM input (external or embedded reference; reference checked)
   implementation: [crates/sqsk-alignment/src/lib.rs, crates/sqsk-core/src/lib.rs]

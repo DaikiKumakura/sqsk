@@ -172,3 +172,10 @@ Each ADR records a consequential decision, its rationale and status.
 - `--reference` supplies the FASTA for CRAM decoding (it already serves the variant profiles; for other profiles it is refused unless the input is CRAM). It is not part of the profile: correctly decoded reads do not depend on it. Every header sequence must be present with its header length, and noodles checks each slice's reference MD5, so a wrong reference is an error. CRAM with embedded references needs no FASTA.
 - noodles-cram 0.104 panics instead of failing when a slice needs reference bases that are missing; decoding is wrapped so this becomes an input error ("use --reference"). The library's panic message still appears on stderr.
 - Parity: reads from reference-based and embedded-reference CRAM (written by samtools 1.25 from the alignment fixture BAM) equal `samtools fastq --reference` output, which equals the BAM's.
+
+## ADR-0028 — fragment profile
+- Status: accepted (owner decision Q37=A, 2026-12-11).
+- Element: for each READ1 record that is paired (0x1), properly paired (0x2), primary and has both mates mapped, the unclipped 5' end (reference name, 1-based position, strand) of each mate, the two in ascending order. This is samtools markdup's pair signature without the library.
+- The mate's end comes from RNEXT, PNEXT, FLAG 0x20 and the MC tag, so each fragment is one record and no mate buffering is needed; a candidate without MC is an error (run `samtools fixmate -m`). Other records are counted as filtered; record filters apply.
+- Parity: on a fixmated fixture with duplicate fragments, varied clipping, FF pairs, unmapped mates and unpaired reads, the distinct count equals the properly paired primary READ1 records samtools 1.25 `markdup` leaves unmarked.
+- Name-based identity is the read-id profile's job; an alignment-record profile is not part of this decision.

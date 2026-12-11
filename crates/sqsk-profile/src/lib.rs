@@ -94,6 +94,9 @@ pub enum Profile {
         /// As for [`Profile::VariantAllele`].
         reference: Option<String>,
     },
+    /// Paired-end fragments by the unclipped 5' ends of both mates (SAM,
+    /// BAM or CRAM; ADR-0028).
+    Fragment,
     /// Interval records from BED, GFF3 or GTF as 0-based half-open
     /// `(contig, start, end)` (ADR-0025).
     Interval,
@@ -175,6 +178,7 @@ impl Profile {
             Self::VariantAllele { .. } => "variant-allele",
             Self::VariantGenotype { .. } => "variant-genotype",
             Self::Interval => "interval",
+            Self::Fragment => "fragment",
             Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
@@ -204,7 +208,7 @@ impl Profile {
 
     /// Whether elements come from alignment records (SAM/BAM input).
     pub fn needs_alignments(&self) -> bool {
-        matches!(self, Self::AlignmentPosition { .. })
+        matches!(self, Self::AlignmentPosition { .. } | Self::Fragment)
     }
 
     /// Whether elements come from interval rows (BED, GFF3 or GTF input).
@@ -250,6 +254,7 @@ impl Profile {
                 }
             }
             Self::Interval => "sqsk/interval/v1".into(),
+            Self::Fragment => "sqsk/fragment/v1/ends=unclipped-five-prime".into(),
             Self::AnnotationFeature { feature_type } => {
                 format!("sqsk/annotation-feature/v1/type={feature_type}")
             }
@@ -391,6 +396,21 @@ impl Profile {
                 }
                 d
             }
+            Self::Fragment => {
+                let mut d = common(
+                    "paired-end fragment of a properly paired primary alignment pair",
+                    "for each mate: reference name bytes, 0x00, unclipped 5' position as 8-byte little-endian (1-based), strand byte '+' or '-'; the two mates in ascending order",
+                    json!({"ends": "unclipped 5' ends of both mates (samtools markdup pair signature)", "mate": "RNEXT, PNEXT, FLAG 0x20 and MC tag (samtools fixmate -m)", "library": "not part of the element"}),
+                    "only READ1 records that are paired, properly paired, primary and with both mates mapped give an element; other records are counted as filtered; a candidate without MC is an error",
+                    "strand of each mate",
+                );
+                d["input_format_constraints"] = json!(["SAM", "BAM", "CRAM"]);
+                d["reference_requirements"] = json!(
+                    "reference names as in the SAM header; comparable only under the same reference naming"
+                );
+                d["parameters"] = json!({});
+                d
+            }
             Self::Interval => {
                 let mut d = common(
                     "genomic interval record (contig, start, end)",
@@ -482,6 +502,9 @@ impl Profile {
             )),
             Self::VariantAllele { .. } | Self::VariantGenotype { .. } => Err(ProfileError(
                 format!("the {} profile needs VCF or BCF input", self.id()),
+            )),
+            Self::Fragment => Err(ProfileError(
+                "the fragment profile needs SAM, BAM or CRAM input".into(),
             )),
             Self::Interval => Err(ProfileError(
                 "the interval profile needs BED, GFF3 or GTF input".into(),

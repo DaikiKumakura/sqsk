@@ -135,6 +135,68 @@ enum Inner {
     },
 }
 
+/// Unclipped 5' position (1-based) of an alignment starting at `start`
+/// with CIGAR `ops`: forward, start minus leading S/H clips; reverse, the
+/// aligned end plus trailing S/H clips (Picard / samtools markdup).
+fn five_prime(
+    start: i64,
+    ops: impl DoubleEndedIterator<Item = (OpKind, i64)> + Clone,
+    reverse: bool,
+) -> i64 {
+    let clip = |o: &(OpKind, i64)| matches!(o.0, OpKind::SoftClip | OpKind::HardClip);
+    if !reverse {
+        return start - ops.take_while(clip).map(|o| o.1).sum::<i64>();
+    }
+    let span: i64 = ops
+        .clone()
+        .filter(|o| {
+            matches!(
+                o.0,
+                OpKind::Match
+                    | OpKind::Deletion
+                    | OpKind::Skip
+                    | OpKind::SequenceMatch
+                    | OpKind::SequenceMismatch
+            )
+        })
+        .map(|o| o.1)
+        .sum();
+    start + span - 1 + ops.rev().take_while(clip).map(|o| o.1).sum::<i64>()
+}
+
+/// Parse a CIGAR string (as in the MC tag).
+fn parse_cigar(s: &[u8]) -> Option<Vec<(OpKind, i64)>> {
+    let mut v = Vec::new();
+    let mut n: i64 = 0;
+    let mut digits = false;
+    for &c in s {
+        if c.is_ascii_digit() {
+            n = n.checked_mul(10)?.checked_add(i64::from(c - b'0'))?;
+            digits = true;
+            continue;
+        }
+        let k = match c {
+            b'M' => OpKind::Match,
+            b'I' => OpKind::Insertion,
+            b'D' => OpKind::Deletion,
+            b'N' => OpKind::Skip,
+            b'S' => OpKind::SoftClip,
+            b'H' => OpKind::HardClip,
+            b'P' => OpKind::Pad,
+            b'=' => OpKind::SequenceMatch,
+            b'X' => OpKind::SequenceMismatch,
+            _ => return None,
+        };
+        if !digits {
+            return None;
+        }
+        v.push((k, n));
+        n = 0;
+        digits = false;
+    }
+    (!digits && !v.is_empty()).then_some(v)
+}
+
 /// Reference sequences for CRAM decoding, read from FASTA content.
 pub fn load_reference(reader: impl BufRead) -> Result<fasta::Repository, AlignmentError> {
     let records = fasta::io::Reader::new(reader)
@@ -391,49 +453,117 @@ impl AlignmentReader {
         if ops.is_empty() {
             return Err(bad("mapped record without CIGAR"));
         }
-        let clip = |o: &&sam::alignment::record::cigar::Op| {
-            matches!(o.kind(), OpKind::SoftClip | OpKind::HardClip)
-        };
         let reverse = flags.is_reverse_complemented();
         let pos = match anchor {
             Anchor::Leftmost => start,
-            Anchor::FivePrime if !reverse => {
-                start
-                    - ops
-                        .iter()
-                        .take_while(clip)
-                        .map(|o| o.len() as i64)
-                        .sum::<i64>()
-            }
-            Anchor::FivePrime => {
-                let span: i64 = ops
-                    .iter()
-                    .filter(|o| {
-                        matches!(
-                            o.kind(),
-                            OpKind::Match
-                                | OpKind::Deletion
-                                | OpKind::Skip
-                                | OpKind::SequenceMatch
-                                | OpKind::SequenceMismatch
-                        )
-                    })
-                    .map(|o| o.len() as i64)
-                    .sum();
-                start + span - 1
-                    + ops
-                        .iter()
-                        .rev()
-                        .take_while(clip)
-                        .map(|o| o.len() as i64)
-                        .sum::<i64>()
-            }
+            Anchor::FivePrime => five_prime(
+                start,
+                ops.iter().map(|o| (o.kind(), o.len() as i64)),
+                reverse,
+            ),
         };
         buf.clear();
         buf.extend_from_slice(name);
         buf.push(0);
         buf.extend_from_slice(&pos.to_le_bytes());
         buf.push(if reverse { b'-' } else { b'+' });
+        Ok(Some(true))
+    }
+
+    /// Next fragment element into `buf`: for a properly paired (0x1, 0x2)
+    /// primary READ1 record with both mates mapped, the unclipped 5' ends
+    /// (reference name, 0x00, 1-based position as 8-byte little-endian,
+    /// strand byte) of both mates in ascending order; the mate's end comes
+    /// from RNEXT, PNEXT, FLAG 0x20 and its MC tag (`samtools fixmate -m`).
+    /// `Some(true)` for an element, `Some(false)` for a skipped record
+    /// (READ2, unpaired, not proper, unmapped, secondary, supplementary,
+    /// filtered), `None` at the end. A candidate without MC is an error.
+    pub fn next_fragment(&mut self, buf: &mut Vec<u8>) -> Result<Option<bool>, AlignmentError> {
+        if !self.read_next()? {
+            return Ok(None);
+        }
+        let flags = self.buf.flags();
+        if flags.is_secondary() {
+            self.stats.secondary += 1;
+            return Ok(Some(false));
+        }
+        if flags.is_supplementary() {
+            self.stats.supplementary += 1;
+            return Ok(Some(false));
+        }
+        if !flags.is_segmented()
+            || !flags.is_properly_segmented()
+            || !flags.is_first_segment()
+            || flags.is_unmapped()
+            || flags.is_mate_unmapped()
+            || self.excluded()
+        {
+            return Ok(Some(false));
+        }
+        let rec = self.stats.records;
+        let bad = |m: &str| AlignmentError(format!("record {rec}: {m}"));
+        let name_of = |id: Option<usize>| -> Result<&[u8], AlignmentError> {
+            let id = id.ok_or_else(|| bad("mapped record without reference"))?;
+            Ok(self
+                .header
+                .reference_sequences()
+                .get_index(id)
+                .ok_or_else(|| bad("reference not in the header"))?
+                .0
+                .as_ref())
+        };
+        let own_name = name_of(self.buf.reference_sequence_id())?;
+        let mate_name = name_of(self.buf.mate_reference_sequence_id())?;
+        let start = usize::from(
+            self.buf
+                .alignment_start()
+                .ok_or_else(|| bad("mapped record without POS"))?,
+        ) as i64;
+        let ops: &[sam::alignment::record::cigar::Op] = self.buf.cigar().as_ref();
+        if ops.is_empty() {
+            return Err(bad("mapped record without CIGAR"));
+        }
+        let own = five_prime(
+            start,
+            ops.iter().map(|o| (o.kind(), o.len() as i64)),
+            flags.is_reverse_complemented(),
+        );
+        let mate_start = usize::from(
+            self.buf
+                .mate_alignment_start()
+                .ok_or_else(|| bad("paired record without PNEXT"))?,
+        ) as i64;
+        let mc = match self
+            .buf
+            .data()
+            .get(&sam::alignment::record::data::field::Tag::MATE_CIGAR)
+        {
+            Some(sam::alignment::record_buf::data::field::Value::String(v)) => {
+                parse_cigar(v.as_ref()).ok_or_else(|| bad("invalid MC tag"))?
+            }
+            _ => {
+                return Err(bad(
+                    "properly paired record without MC tag (run samtools fixmate -m)",
+                ));
+            }
+        };
+        let mate = five_prime(
+            mate_start,
+            mc.into_iter(),
+            flags.is_mate_reverse_complemented(),
+        );
+        let mut a = (own_name, own, flags.is_reverse_complemented());
+        let mut b = (mate_name, mate, flags.is_mate_reverse_complemented());
+        if b < a {
+            std::mem::swap(&mut a, &mut b);
+        }
+        buf.clear();
+        for (n, p, rev) in [a, b] {
+            buf.extend_from_slice(n);
+            buf.push(0);
+            buf.extend_from_slice(&p.to_le_bytes());
+            buf.push(if rev { b'-' } else { b'+' });
+        }
         Ok(Some(true))
     }
 
