@@ -13,7 +13,7 @@ for c in ("chr1", "chr2"):
     print(f"##contig=<ID={c},length=1000000>")
 for line in (
     '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
-    '##INFO=<ID=SVLEN,Number=A,Type=Integer,Description="Length">',
+    '##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="Length">',
     '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type">',
     '##INFO=<ID=IMPRECISE,Number=0,Type=Flag,Description="Imprecise">',
     '##INFO=<ID=CIPOS,Number=2,Type=Integer,Description="CI pos">',
