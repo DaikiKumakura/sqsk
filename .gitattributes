@@ -10,3 +10,4 @@
 *.bed -text
 *.gff3 -text
 *.gtf -text
+*.cram binary

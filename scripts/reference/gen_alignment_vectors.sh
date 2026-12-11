@@ -19,6 +19,12 @@ samtools view -b -F 0x904 "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
 samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' "$out/input.bam" | samtools fastq - > "$out/expected_filtered.fastq"
 samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' "$out/input.bam" | bedtools bamtobed -cigar -i stdin \
   | python3 "$here/alignment_positions.py" > "$out/expected_positions_filtered.tsv"
+# CRAM: reference-based and with embedded reference; samtools fastq of each.
+python3 "$here/gen_alignment_reference.py" "$out/input.sam" > "$out/ref.fa"
+samtools view --no-PG -C -T "$out/ref.fa" -o "$out/input.cram" "$out/input.bam"
+samtools view --no-PG -C -T "$out/ref.fa" --output-fmt-option embed_ref=1 -o "$out/input_embed.cram" "$out/input.bam"
+samtools fastq --reference "$out/ref.fa" "$out/input.cram" > "$out/expected_cram.fastq"
+rm -f "$out/ref.fa.fai"
 printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar","samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' input.bam | samtools fastq","samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' input.bam | bedtools bamtobed -cigar"]}\n' \
   "$(samtools --version | sed -n 1p | cut -d" " -f2)" "$(bedtools --version | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
