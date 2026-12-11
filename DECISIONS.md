@@ -157,4 +157,11 @@ Each ADR records a consequential decision, its rationale and status.
 - `interval` profile: one element per row, encoded as contig, 0x00, start and end (8-byte little-endian, 0-based half-open). Names, scores, strands, feature types and attributes are ignored, so the same row in BED, GFF3 and GTF is the same element. Its sketches count distinct interval records.
 - Covered bases (MEMO section 8.6) are not sketched: the `interval-union` sketch (block 0x0005, `INTERVAL_UNION`) stores the union as sorted, disjoint, non-adjacent intervals per contig. Its value is exact, and so are merge, `compare` (intersection, Jaccard, containment of covered bases), `intersect` and `subtract`. Its size grows with the number of merged intervals. Zero-length rows are records that cover nothing.
 - Parity: unions of the BED, GFF3 and GTF fixtures equal bedtools 2.31.1 `sort | merge`; union, intersection and difference equal `merge`, `intersect` and `subtract`. Distinct records equal `cut -f1-3 | sort -u`.
-- A sketched covered-base profile and annotated-feature identities (gene, transcript) are separate later profiles.
+- A sketched covered-base profile is a separate later profile; annotated-feature identities are ADR-0026.
+
+## ADR-0026 — annotation-feature profile
+- Status: accepted (owner decision Q35=A, 2026-12-11).
+- Element: feature type, 0x00, identifier, for each GFF3/GTF row whose type (column 3) equals `--feature-type` (default `gene`). The type is a profile parameter and part of the hash domain, so different types are never compared.
+- Identifier: GFF3 `ID` attribute; GTF `<type>_id` (`gene_id`, `transcript_id`, `exon_id`). Values are verbatim (GFF3 percent-escapes are not decoded). Rows sharing one ID (multi-row CDS) are one element. Rows of the type without an identifier are skipped and counted as filtered; rows of other types are ignored. BED input is an error.
+- Identity by coordinates is the `interval` profile's job (ADR-0025). Identifiers are comparable only under the same annotation naming; no cross-release mapping is attempted.
+- Parity: identifier sets equal those listed by gffutils 0.13 (`create_db` without inference, `features_of_type`).

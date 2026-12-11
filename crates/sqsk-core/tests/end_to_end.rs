@@ -1107,3 +1107,55 @@ fn interval_profile_matches_bedtools() {
     let e = SketchSet::build(&c, &format!("{dir}provenance.json")).unwrap_err();
     assert!(e.to_string().contains("BED"), "{e}");
 }
+
+#[test]
+fn annotation_feature_profile_matches_gffutils() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/reference-parity/interval/"
+    );
+    let lines = |n: &str| {
+        std::fs::read_to_string(format!("{dir}expected_ids_{n}.txt"))
+            .unwrap()
+            .lines()
+            .count() as f64
+    };
+    let mut c = cfg();
+    c.sketches = vec![SketchSpec::parse("exact").unwrap()];
+    let build = |c: &BuildConfig, t: &str, f: &str| {
+        let mut c = c.clone();
+        c.profile = Profile::AnnotationFeature {
+            feature_type: t.into(),
+        };
+        SketchSet::build(&c, &format!("{dir}{f}")).unwrap()
+    };
+    let g3 = build(&c, "gene", "genes.gff3");
+    let gt = build(&c, "gene", "genes.gtf");
+    assert_eq!(g3.sketches()[0].estimate().value, Some(lines("gff3_gene")));
+    assert_eq!(gt.sketches()[0].estimate().value, Some(lines("gtf_gene")));
+    // Genes without an ID are filtered; the GFF3 genes are a subset of the GTF ones.
+    assert_eq!(
+        g3.stats().filtered as f64,
+        lines("gtf_gene") - lines("gff3_gene")
+    );
+    let cmp = g3.compare(&gt).unwrap();
+    assert_eq!(cmp[0]["containment_a_in_b"], 1.0);
+    let cds = build(&c, "CDS", "genes.gff3");
+    assert_eq!(cds.sketches()[0].estimate().value, Some(lines("gff3_cds")));
+    let tx = build(&c, "transcript", "genes.gtf");
+    assert_eq!(
+        tx.sketches()[0].estimate().value,
+        Some(lines("gtf_transcript"))
+    );
+    let back = SketchSet::from_bytes(&tx.to_bytes(Codec::Zstd).unwrap()).unwrap();
+    assert_eq!(back.profile(), tx.profile());
+    // Different feature types are different profiles; BED has no features.
+    assert!(tx.compare(&gt).is_err());
+    let mut b = c.clone();
+    b.profile = Profile::AnnotationFeature {
+        feature_type: "gene".into(),
+    };
+    assert!(SketchSet::build(&b, &format!("{dir}a.bed")).is_err());
+    b.sketches = vec![SketchSpec::parse("interval-union").unwrap()];
+    assert!(SketchSet::new(&b).is_err());
+}

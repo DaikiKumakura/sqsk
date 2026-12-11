@@ -1,1 +1,1 @@
-{"reference":"bedtools v2.31.1","generator":"scripts/reference/gen_interval_vectors.sh","commands":["bedtools sort -i X | bedtools merge -i -","bedtools intersect -a A -b B | sort | merge","bedtools subtract -a A -b B | sort | merge","cut -f1-3 | sort -u | wc -l"]}
+{"reference":"bedtools v2.31.1; gffutils 0.13","generator":"scripts/reference/gen_interval_vectors.sh","commands":["bedtools sort -i X | bedtools merge -i -","bedtools intersect -a A -b B | sort | merge","bedtools subtract -a A -b B | sort | merge","cut -f1-3 | sort -u | wc -l"]}

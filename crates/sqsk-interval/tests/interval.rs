@@ -174,3 +174,39 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn feature_ids_match_gffutils() {
+    for (file, ftype, want) in [
+        ("genes.gff3", "gene", "gff3_gene"),
+        ("genes.gff3", "mRNA", "gff3_mrna"),
+        ("genes.gff3", "CDS", "gff3_cds"),
+        ("genes.gtf", "gene", "gtf_gene"),
+        ("genes.gtf", "transcript", "gtf_transcript"),
+    ] {
+        let f = std::fs::File::open(format!("{DIR}{file}")).unwrap();
+        let mut r = IntervalReader::new(std::io::BufReader::new(f));
+        let mut iv = Interval::default();
+        let mut got = BTreeSet::new();
+        while r.next_interval(&mut iv).unwrap() {
+            if iv.feature_type == ftype.as_bytes()
+                && let Some(id) =
+                    sqsk_interval::feature_id(r.format().unwrap(), &iv.feature_type, &iv.attributes)
+            {
+                got.insert(String::from_utf8(id).unwrap());
+            }
+        }
+        let text = std::fs::read_to_string(format!("{DIR}expected_ids_{want}.txt")).unwrap();
+        let expected: BTreeSet<String> = text.lines().map(String::from).collect();
+        assert!(!expected.is_empty());
+        assert_eq!(got, expected, "{file} {ftype}");
+    }
+    // GTF attribute forms: unquoted value, spacing, prefix-only keys.
+    let id = |a: &str| sqsk_interval::feature_id(Format::Gtf, b"gene", a.as_bytes());
+    assert_eq!(id(r#"gene_idx "a"; gene_id "g1";"#), Some(b"g1".to_vec()));
+    assert_eq!(id("  gene_id g2 ;"), Some(b"g2".to_vec()));
+    assert_eq!(id(r#"gene_id "";"#), None);
+    let id3 = |a: &str| sqsk_interval::feature_id(Format::Gff3, b"gene", a.as_bytes());
+    assert_eq!(id3("Name=x;ID=g%3B1"), Some(b"g%3B1".to_vec()));
+    assert_eq!(id3("Name=x;IDs=y"), None);
+}

@@ -8,6 +8,7 @@
 - `variant-genotype` profile: one element per sample genotype and allele, with phase, missing calls and other ALTs (`o`) kept explicit; equal to bcftools 1.25 split genotypes once `o` is read as 0.
 - BED, GFF3 and GTF input with the `interval` profile: one element per `(contig, start, end)` record in 0-based half-open coordinates (GFF3/GTF converted), so the three formats give equal sketches.
 - `interval-union` sketch (block 0x0005, default for the `interval` profile): the exact union of the intervals, reporting covered bases (distinct genomic positions). Merge, `compare`, `intersect` and `subtract` stay exact. Identical to bedtools 2.31.1 `merge`, `intersect` and `subtract`.
+- `annotation-feature` profile (`--feature-type gene` by default): distinct stable identifiers of GFF3/GTF features of one type (GFF3 `ID`, GTF `gene_id` / `transcript_id` / `<type>_id`); rows without an identifier are counted as filtered. Identifiers equal those listed by gffutils 0.13.
 
 ## 0.4.0 — 2026-12-10
 - Count-Min frequency sketch (`cms[:hashes,buckets]`, block 0x0302; default 5 x 2719) and the `frequency` command, which reports estimates, upper bounds and exact-set membership for the elements of a query sequence. Estimates and bounds are identical to Apache DataSketches Java 9.1.0. A Count-Min block reports no distinct count (status `NotApplicable`).

@@ -193,6 +193,11 @@
   implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs, crates/sqsk-core/src/payload.rs]
   tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
   verification: {status: verified, evidence: ["union_matches_bedtools_merge_for_bed_gff3_and_gtf: BED, GFF3 and GTF unions equal bedtools 2.31.1 sort | merge (ADR-0025)", "set_operations_match_bedtools: union, intersect and subtract equal bedtools", "distinct_records_match_sort_unique", "exact_against_enumeration (proptest against per-base enumeration)", "interval_profile_matches_bedtools (build, persist, compare, intersect, subtract, merge)"]}
+- id: SQSK-BIO-011
+  description: annotation-feature profile (stable GFF3/GTF identifiers of one feature type)
+  implementation: [crates/sqsk-interval/src/lib.rs, crates/sqsk-profile/src/lib.rs, crates/sqsk-core/src/lib.rs]
+  tests: [crates/sqsk-interval/tests/interval.rs, crates/sqsk-core/tests/end_to_end.rs]
+  verification: {status: verified, evidence: ["feature_ids_match_gffutils: GFF3 gene/mRNA/CDS and GTF gene/transcript identifiers equal gffutils 0.13 (ADR-0026)", "annotation_feature_profile_matches_gffutils (counts, filtered rows without ID, persistence, profile separation by type)"]}
 - {id: SQSK-BIO-003, description: "Remaining formats (CRAM, AIRR, H5AD, MTX, mzML, mzIdentML, TSV/CSV, Parquet/Arrow) and bzip2/xz", verification: {status: pending, evidence: []}}
 - {id: SQSK-BIO-004, description: Remaining semantic profiles of section 8.1, verification: {status: pending, evidence: []}}
 

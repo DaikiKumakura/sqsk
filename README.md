@@ -56,7 +56,7 @@ without reopening the source data.
   block directory, CRC32C on every structure, SHA-256 footer, random access,
   zstd/gzip/uncompressed blocks, decompression limits.
 - **Inputs**: FASTA, FASTQ, SAM and BAM (reads in original orientation, primary records only, identical to `samtools fastq`), VCF and BCF (normalised alleles, identical to `bcftools norm`), BED, GFF3 and GTF, plain, gzip, BGZF / concatenated gzip, zstd, or stdin.
-- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`, `sourmash-dna`, `alignment-position`, `variant-allele`, `variant-genotype`, `interval`.
+- **Profiles**: `dna-kmer` (canonical or forward k-mers), `read-sequence`, `read-id`, `sourmash-dna`, `alignment-position`, `variant-allele`, `variant-genotype`, `interval`, `annotation-feature`.
 - **CLI**: `build`, `stats`, `inspect`, `verify`, `merge`, `compare`, `export-sourmash`, `completion`.
 
 ## Verification
