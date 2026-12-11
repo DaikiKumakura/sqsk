@@ -25,6 +25,14 @@ samtools view --no-PG -C -T "$out/ref.fa" -o "$out/input.cram" "$out/input.bam"
 samtools view --no-PG -C -T "$out/ref.fa" --output-fmt-option embed_ref=1 -o "$out/input_embed.cram" "$out/input.bam"
 samtools fastq --reference "$out/ref.fa" "$out/input.cram" > "$out/expected_cram.fastq"
 rm -f "$out/ref.fa.fai"
+# Fragments: mate fields and MC tags from samtools fixmate -m; distinct
+# fragments are the properly paired primary READ1 records markdup keeps.
+python3 "$here/gen_fragment_input.py" > "$out/fragments_raw.sam"
+samtools fixmate --no-PG -m "$out/fragments_raw.sam" - | samtools sort --no-PG -o "$out/fragments.bam" -
+samtools view --no-PG -h "$out/fragments.bam" > "$out/fragments.sam"
+rm -f "$out/fragments_raw.sam"
+samtools markdup --no-PG "$out/fragments.bam" - | samtools view -c -f 0x43 -F 0xD0C - > "$out/expected_fragments_distinct.txt"
+samtools view -c -f 0x43 -F 0x90C "$out/fragments.bam" > "$out/expected_fragments_candidates.txt"
 printf '{"reference":"samtools %s, bedtools %s","generator":"scripts/reference/gen_alignment_vectors.sh","commands":["samtools fastq input.bam","samtools view -b -F 0x904 input.bam | bedtools bamtobed -cigar","samtools view -b -F 0x600 -q 20 -e '[RG]=="rg1"' input.bam | samtools fastq","samtools view -b -F 0xF04 -q 20 -e '[RG]=="rg1"' input.bam | bedtools bamtobed -cigar"]}\n' \
   "$(samtools --version | sed -n 1p | cut -d" " -f2)" "$(bedtools --version | cut -d" " -f2)" > "$out/provenance.json"
 echo "wrote $out"
