@@ -45,6 +45,8 @@ enum ProfileName {
     VariantGenotype,
     /// Interval records (contig, start, end) from BED, GFF3 or GTF; add `--sketch interval-union` for exact covered bases.
     Interval,
+    /// Stable identifiers of GFF3/GTF features of `--feature-type` (GFF3 ID, GTF gene_id / transcript_id).
+    AnnotationFeature,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -99,6 +101,9 @@ enum Command {
         /// Position used by alignment-position.
         #[arg(long, value_enum, default_value = "five-prime")]
         anchor: AnchorName,
+        /// Feature type for annotation-feature (GFF3/GTF column 3).
+        #[arg(long, default_value = "gene")]
+        feature_type: String,
         /// Reference FASTA for variant-allele: REF is checked and alleles are left-aligned.
         #[arg(long)]
         reference: Option<String>,
@@ -412,6 +417,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
             namespace,
             keep_mate_suffix,
             anchor,
+            feature_type,
             exclude_duplicates,
             exclude_qcfail,
             min_mapq,
@@ -444,6 +450,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
                 ProfileName::VariantAllele => Profile::VariantAllele { reference: None },
                 ProfileName::VariantGenotype => Profile::VariantGenotype { reference: None },
                 ProfileName::Interval => Profile::Interval,
+                ProfileName::AnnotationFeature => Profile::AnnotationFeature { feature_type },
                 ProfileName::AlignmentPosition => Profile::AlignmentPosition {
                     anchor: match anchor {
                         AnchorName::FivePrime => sqsk_profile::Anchor::FivePrime,

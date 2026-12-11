@@ -66,7 +66,7 @@ jobs:
           environment-name: ref
           create-args: >-
             -c conda-forge -c bioconda
-            bedtools=2.31.1 python=3.12
+            bedtools=2.31.1 gffutils=0.13 python=3.12
       - name: Regenerate
         shell: micromamba-shell {0}
         run: bash scripts/reference/gen_interval_vectors.sh

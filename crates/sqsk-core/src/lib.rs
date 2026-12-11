@@ -735,7 +735,7 @@ impl SketchSet {
         if cfg.sketches.is_empty() {
             return Err(Error::Config("at least one sketch is required".into()));
         }
-        if cfg.sketches.contains(&SketchSpec::IntervalUnion) && !cfg.profile.needs_intervals() {
+        if cfg.sketches.contains(&SketchSpec::IntervalUnion) && cfg.profile != Profile::Interval {
             return Err(Error::Config(
                 "the interval-union sketch needs the interval profile".into(),
             ));
@@ -816,7 +816,33 @@ impl SketchSet {
             }
             let mut reader = sqsk_interval::IntervalReader::new(input.reader);
             let mut iv = sqsk_interval::Interval::default();
+            let feature = match &set.profile {
+                Profile::AnnotationFeature { feature_type } => Some(feature_type.clone()),
+                _ => None,
+            };
             while reader.next_interval(&mut iv).map_err(|e| in_err(&e))? {
+                if let Some(t) = &feature {
+                    let format = reader.format().expect("known after a row");
+                    if format == sqsk_interval::Format::Bed {
+                        return Err(in_err(
+                            &"the annotation-feature profile needs GFF3 or GTF input",
+                        ));
+                    }
+                    if iv.feature_type != t.as_bytes() {
+                        continue;
+                    }
+                    match sqsk_interval::feature_id(format, &iv.feature_type, &iv.attributes) {
+                        Some(id) => {
+                            buf.clear();
+                            buf.extend_from_slice(t.as_bytes());
+                            buf.push(0);
+                            buf.extend_from_slice(&id);
+                            set.add_element(&buf);
+                        }
+                        None => set.stats.filtered += 1,
+                    }
+                    continue;
+                }
                 iv.encode(&mut buf);
                 set.add_element(&buf);
                 for s in set.sketches.iter_mut() {
@@ -1825,6 +1851,9 @@ fn profile_from_descriptor(d: &Value) -> Option<Profile> {
             }
         }
         "interval" => Profile::Interval,
+        "annotation-feature" => Profile::AnnotationFeature {
+            feature_type: d["parameters"]["feature_type"].as_str()?.into(),
+        },
         "alignment-position" => Profile::AlignmentPosition {
             anchor: match d["parameters"]["anchor"].as_str()? {
                 "leftmost" => sqsk_profile::Anchor::Leftmost,

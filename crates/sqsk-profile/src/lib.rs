@@ -97,6 +97,11 @@ pub enum Profile {
     /// Interval records from BED, GFF3 or GTF as 0-based half-open
     /// `(contig, start, end)` (ADR-0025).
     Interval,
+    /// Stable identifiers of GFF3/GTF features of one type (ADR-0026).
+    AnnotationFeature {
+        /// Feature type (GFF3/GTF column 3), e.g. `gene` or `transcript`.
+        feature_type: String,
+    },
 }
 
 /// Position of an alignment used by [`Profile::AlignmentPosition`].
@@ -146,6 +151,16 @@ impl Profile {
         {
             return Err(ProfileError("namespace must not contain NUL".into()));
         }
+        if let Self::AnnotationFeature { feature_type } = self
+            && (feature_type.is_empty()
+                || feature_type
+                    .bytes()
+                    .any(|c| c == 0 || c == b'\t' || c == b'\n'))
+        {
+            return Err(ProfileError(
+                "feature type must be non-empty without NUL, tab or newline".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -160,6 +175,7 @@ impl Profile {
             Self::VariantAllele { .. } => "variant-allele",
             Self::VariantGenotype { .. } => "variant-genotype",
             Self::Interval => "interval",
+            Self::AnnotationFeature { .. } => "annotation-feature",
         }
     }
 
@@ -193,7 +209,7 @@ impl Profile {
 
     /// Whether elements come from interval rows (BED, GFF3 or GTF input).
     pub fn needs_intervals(&self) -> bool {
-        matches!(self, Self::Interval)
+        matches!(self, Self::Interval | Self::AnnotationFeature { .. })
     }
 
     /// Profile version; bumped whenever element identity could change.
@@ -234,6 +250,9 @@ impl Profile {
                 }
             }
             Self::Interval => "sqsk/interval/v1".into(),
+            Self::AnnotationFeature { feature_type } => {
+                format!("sqsk/annotation-feature/v1/type={feature_type}")
+            }
         }
     }
 
@@ -386,6 +405,21 @@ impl Profile {
                 d["parameters"] = json!({});
                 d
             }
+            Self::AnnotationFeature { feature_type } => {
+                let mut d = common(
+                    &format!("stable identifier of a {feature_type} feature"),
+                    "feature type bytes, 0x00, identifier bytes",
+                    json!({"identifier": "GFF3: ID attribute; GTF: <type>_id attribute (gene_id, transcript_id, ...)", "escapes": "taken verbatim (GFF3 percent-escapes not decoded)"}),
+                    "rows of other feature types are ignored; rows of this type without an identifier are skipped and counted as filtered",
+                    "ignored",
+                );
+                d["input_format_constraints"] = json!(["GFF3", "GTF"]);
+                d["namespace_requirements"] = json!(
+                    "identifiers are comparable only within the same annotation naming (e.g. Ensembl gene IDs)"
+                );
+                d["parameters"] = json!({"feature_type": feature_type});
+                d
+            }
         }
     }
 
@@ -451,6 +485,9 @@ impl Profile {
             )),
             Self::Interval => Err(ProfileError(
                 "the interval profile needs BED, GFF3 or GTF input".into(),
+            )),
+            Self::AnnotationFeature { .. } => Err(ProfileError(
+                "the annotation-feature profile needs GFF3 or GTF input".into(),
             )),
             Self::ReadId {
                 namespace,

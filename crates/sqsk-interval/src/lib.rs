@@ -60,6 +60,10 @@ pub struct Interval {
     pub start: u64,
     /// 0-based end (exclusive), `>= start`.
     pub end: u64,
+    /// GFF3/GTF feature type (column 3); empty for BED.
+    pub feature_type: Vec<u8>,
+    /// GFF3/GTF attributes (column 9); empty for BED.
+    pub attributes: Vec<u8>,
 }
 
 impl Interval {
@@ -72,6 +76,36 @@ impl Interval {
         buf.extend_from_slice(&self.start.to_le_bytes());
         buf.extend_from_slice(&self.end.to_le_bytes());
     }
+}
+
+/// Identifier of a GFF3/GTF feature: the GFF3 `ID` attribute, or for GTF
+/// the `<type>_id` attribute (`gene_id` of a gene, `transcript_id` of a
+/// transcript, `exon_id` of an exon). Values are taken verbatim (GFF3
+/// percent-escapes are not decoded); `None` when absent or empty.
+pub fn feature_id(format: Format, feature_type: &[u8], attributes: &[u8]) -> Option<Vec<u8>> {
+    let id = match format {
+        Format::Bed => return None,
+        Format::Gff3 => attributes
+            .split(|&c| c == b';')
+            .find_map(|kv| kv.strip_prefix(b"ID=".as_slice()))?
+            .to_vec(),
+        Format::Gtf => {
+            let mut key = feature_type.to_vec();
+            key.extend_from_slice(b"_id");
+            attributes.split(|&c| c == b';').find_map(|kv| {
+                let kv = kv.trim_ascii();
+                let rest = kv.strip_prefix(key.as_slice())?;
+                let v = rest.strip_prefix(b" ".as_slice())?.trim_ascii();
+                Some(
+                    v.strip_prefix(b"\"")
+                        .and_then(|v| v.strip_suffix(b"\""))
+                        .unwrap_or(v)
+                        .to_vec(),
+                )
+            })?
+        }
+    };
+    (!id.is_empty()).then_some(id)
 }
 
 /// Counters of an [`IntervalReader`].
@@ -197,6 +231,8 @@ impl<R: BufRead> IntervalReader<R> {
                     f
                 }
             };
+            out.feature_type.clear();
+            out.attributes.clear();
             let (contig, start, end) = match format {
                 Format::Bed => {
                     if fields.len() < 3 {
@@ -228,6 +264,8 @@ impl<R: BufRead> IntervalReader<R> {
                             "line {at}: GFF3/GTF needs 1 <= start <= end (got {s}..{e})"
                         ));
                     }
+                    out.feature_type.extend_from_slice(fields[2]);
+                    out.attributes.extend_from_slice(fields[8]);
                     (fields[0], s - 1, e)
                 }
             };
